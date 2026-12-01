@@ -18,7 +18,7 @@ from salat_widget.constants import (
 from salat_widget.i18n import is_rtl, normalize_lang, prayer_name, tr
 from salat_widget.services.audio_service import AudioService
 from salat_widget.services.config_service import ConfigService
-from salat_widget.services.update_service import UpdateService
+from salat_widget.services.update_service import UpdateService, forced_updates_enabled
 from salat_widget.ui.styles import apply_rtl_layout, load_mosque_icon
 
 
@@ -34,6 +34,7 @@ class SettingsWindow(Gtk.Window):
         on_top_bar_preset: Optional[Callable[[str], None]] = None,
         on_reload_app: Optional[Callable[[], None]] = None,
         on_quit_app: Optional[Callable[[], None]] = None,
+        on_update_required: Optional[Callable[[str, str, str], None]] = None,
     ) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.config_service = config_service
@@ -45,6 +46,7 @@ class SettingsWindow(Gtk.Window):
         self.on_top_bar_preset = on_top_bar_preset
         self.on_reload_app = on_reload_app
         self.on_quit_app = on_quit_app
+        self.on_update_required = on_update_required
 
         self._spin_buttons: Dict[str, Gtk.SpinButton] = {}
         self._iqama_name_labels: Dict[str, Gtk.Label] = {}
@@ -517,6 +519,10 @@ class SettingsWindow(Gtk.Window):
         if error:
             self.update_status_lbl.set_text(f'v{__version__} • {error}')
         elif version and url:
+            if self.on_update_required and forced_updates_enabled():
+                self.hide()
+                self.on_update_required(version, url, self.update_service.last_release_notes)
+                return False
             self._pending_update_url = url
             self._pending_update_ver = version
             self.update_status_lbl.set_text(tr(lang, 'update_available_lbl', version=version))

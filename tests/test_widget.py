@@ -2,8 +2,12 @@
 
 import ctypes
 import datetime
+import json
 import os
+import tempfile
+import threading
 import unittest
+from unittest import mock
 
 from salat_widget.constants import DEFAULT_ADHAN_PATH, DEFAULT_ICON_PATH, RED_ICON_PATH
 from salat_widget.core.calculator import (
@@ -15,7 +19,14 @@ from salat_widget.core.calculator import (
 )
 from salat_widget.i18n import STRINGS, format_date, is_rtl, normalize_lang, prayer_name, tr
 from salat_widget.models import UserConfig
-from salat_widget.services.update_service import is_newer_version, parse_semver
+from salat_widget.services.prayer_service import PrayerService, SyncTracker, parse_day_data_date
+from salat_widget.services.update_service import (
+    UpdateCheckTracker,
+    forced_updates_enabled,
+    is_newer_version,
+    parse_manifest,
+    parse_semver,
+)
 from salat_widget.services.x11_topbar import (
     XI_RAW_BUTTON_PRESS,
     XI_RAW_BUTTON_RELEASE,
@@ -182,6 +193,226 @@ class TestSalatWidget(unittest.TestCase):
         cfg = UserConfig(language='ar')
         restored = UserConfig.from_dict(cfg.to_dict())
         self.assertEqual(restored.language, 'ar')
+
+    def test_parse_day_data_date(self):
+        self.assertEqual(parse_day_data_date({'date': '2026-12-01'}), datetime.date(2026, 12, 1))
+        self.assertIsNone(parse_day_data_date({'Fajr': '05:41'}))
+        self.assertIsNone(parse_day_data_date({'date': 'not-a-date'}))
+        self.assertIsNone(parse_day_data_date(None))
+
+    def test_sync_tracker_offline_retry_backoff_and_recovery(self):
+        today = datetime.date(2026, 12, 1)
+        tracker = SyncTracker(today)
+
+        # Initial missing day_data triggers fetch
+        self.assertTrue(tracker.should_refresh(False, None, today, 100.0))
+        gen1 = tracker.begin_fetch(force=False)
+        self.assertEqual(gen1, 1)
+        # No duplicate non-forced fetch while in flight
+        self.assertFalse(tracker.should_refresh(False, None, today, 101.0))
+        self.assertIsNone(tracker.begin_fetch(force=False))
+
+        # Backoff progression: 30s -> 60s -> 120s -> 300s cap
+        expected_delays = (30, 60, 120, 300, 300)
+        now = 100.0
+        cur_gen = gen1
+        for delay in expected_delays:
+            self.assertTrue(tracker.finish_error(cur_gen, now))
+            self.assertFalse(tracker.should_refresh(False, None, today, now + delay - 0.1))
+            self.assertTrue(tracker.should_refresh(False, None, today, now + delay))
+            now += delay
+            cur_gen = tracker.begin_fetch(force=False)
+            self.assertIsNotNone(cur_gen)
+
+        # Force refresh supersedes in-flight gen and resets backoff
+        forced_gen = tracker.begin_fetch(force=True)
+        self.assertGreater(forced_gen, cur_gen)
+        self.assertFalse(tracker.finish_error(cur_gen, now + 1))
+        self.assertFalse(tracker.finish_success(cur_gen))
+        self.assertTrue(tracker.finish_success(forced_gen))
+        self.assertEqual(tracker.retry_attempt, 0)
+        self.assertFalse(tracker.should_refresh(True, today, today, now + 2))
+
+    def test_sync_tracker_midnight_rollover_clears_once_and_backs_off(self):
+        nov30 = datetime.date(2026, 11, 30)
+        dec01 = datetime.date(2026, 12, 1)
+        tracker = SyncTracker(nov30)
+
+        # Same day: no rollover
+        self.assertFalse(tracker.on_tick_date(nov30))
+        self.assertFalse(tracker.should_refresh(True, nov30, nov30, 10.0))
+
+        # Midnight rollover -> clears once, triggers immediate refresh
+        self.assertTrue(tracker.on_tick_date(dec01))
+        self.assertFalse(tracker.on_tick_date(dec01))
+        self.assertTrue(tracker.should_refresh(True, nov30, dec01, 11.0))
+
+        gen = tracker.begin_fetch(force=False)
+        self.assertTrue(tracker.finish_error(gen, 11.0))
+        # Does not spam every second after error
+        self.assertFalse(tracker.should_refresh(True, nov30, dec01, 12.0))
+        self.assertTrue(tracker.should_refresh(True, nov30, dec01, 41.0))
+
+    def test_prayer_service_stale_month_does_not_mark_cache_fresh(self):
+        nov_payload = {
+            'days': [
+                {
+                    'date': '2026-11-30',
+                    'fajr': '05:40',
+                    'sunrise': '07:10',
+                    'dhuhr': '12:20',
+                    'asr': '15:00',
+                    'maghrib': '17:22',
+                    'isha': '18:42',
+                }
+            ]
+        }
+        dec_payload = {
+            'days': [
+                {
+                    'date': '2026-12-01',
+                    'fajr': '05:41',
+                    'sunrise': '07:11',
+                    'dhuhr': '12:21',
+                    'asr': '15:00',
+                    'maghrib': '17:22',
+                    'isha': '18:42',
+                }
+            ]
+        }
+        dec01 = datetime.date(2026, 12, 1)
+
+        class _FakeResp:
+            def __init__(self, payload: dict) -> None:
+                self._raw = json.dumps(payload).encode('utf-8')
+
+            def read(self) -> bytes:
+                return self._raw
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cache_path = os.path.join(tmpdir, 'cache.json')
+            svc = PrayerService(cache_file=cache_path)
+
+            # 1) API still returns November on Dec 1 -> returns None, cache remains stale
+            with mock.patch('urllib.request.urlopen', return_value=_FakeResp(nov_payload)):
+                res = svc._fetch_month_sync(dec01)
+            self.assertIsNone(res)
+            self.assertTrue(svc.is_cache_stale())
+            self.assertFalse(svc.monthly_schedule_has_date(dec01))
+
+            # Atomic write should leave no .tmp files
+            self.assertEqual(os.listdir(tmpdir), ['cache.json'])
+
+            # fetch_monthly_async(force=False, today=dec01) must not short-circuit on November cache
+            done = threading.Event()
+            results = []
+            with mock.patch('urllib.request.urlopen', return_value=_FakeResp(dec_payload)) as mock_open:
+                svc.fetch_monthly_async(
+                    force=False,
+                    on_success=lambda data: (results.append(data), done.set()),
+                    on_error=lambda _err: done.set(),
+                    today=dec01,
+                )
+                self.assertTrue(done.wait(timeout=3.0))
+                self.assertEqual(mock_open.call_count, 1)
+
+            self.assertEqual(len(results), 1)
+            self.assertFalse(svc.is_cache_stale())
+            self.assertTrue(svc.monthly_schedule_has_date(dec01))
+            self.assertEqual(svc.get_today_cached(dec01)['Fajr'], '05:41')
+
+            # Now fetch_monthly_async(force=False, today=dec01) serves from cache without HTTP
+            done2 = threading.Event()
+            results2 = []
+            with mock.patch('urllib.request.urlopen', side_effect=AssertionError('should use cache')):
+                svc.fetch_monthly_async(
+                    force=False,
+                    on_success=lambda data: (results2.append(data), done2.set()),
+                    on_error=lambda _err: done2.set(),
+                    today=dec01,
+                )
+                self.assertTrue(done2.wait(timeout=1.0))
+            self.assertEqual(len(results2), 1)
+
+    def test_parse_manifest_github_and_custom(self):
+        gh = {
+            'tag_name': 'v1.1.0',
+            'body': 'Bug fixes and improvements.',
+            'assets': [
+                {'name': 'notes.txt', 'browser_download_url': 'https://example.invalid/notes.txt'},
+                {'name': 'salat-widget.pyz', 'browser_download_url': 'https://example.invalid/salat-widget.pyz'},
+            ],
+        }
+        self.assertEqual(
+            parse_manifest(gh),
+            ('v1.1.0', 'https://example.invalid/salat-widget.pyz', 'Bug fixes and improvements.'),
+        )
+
+        custom = {
+            'version': '1.2.0',
+            'download_url': 'https://example.invalid/custom.pyz',
+            'notes': 'Custom manifest notes',
+        }
+        self.assertEqual(
+            parse_manifest(custom),
+            ('1.2.0', 'https://example.invalid/custom.pyz', 'Custom manifest notes'),
+        )
+
+        self.assertEqual(parse_manifest({'tag_name': 'v1.0.0', 'assets': []}), (None, None, ''))
+        self.assertEqual(parse_manifest('invalid'), (None, None, ''))
+
+    def test_update_check_tracker_forced_and_intervals(self):
+        tracker = UpdateCheckTracker(check_interval=14400.0, retry_interval=900.0)
+
+        # Up-to-date check schedules next check after check_interval
+        self.assertTrue(tracker.should_check(100.0))
+        self.assertTrue(tracker.begin_check())
+        self.assertFalse(tracker.begin_check())
+        self.assertFalse(tracker.finish_check(None, None, None, 100.0))
+        self.assertFalse(tracker.update_required)
+        self.assertFalse(tracker.should_check(100.0 + 14399.0))
+        self.assertTrue(tracker.should_check(100.0 + 14400.0))
+
+        # Error check schedules retry after retry_interval
+        self.assertTrue(tracker.begin_check())
+        self.assertFalse(tracker.finish_check(None, None, 'network error', 20000.0))
+        self.assertFalse(tracker.should_check(20899.0))
+        self.assertTrue(tracker.should_check(20900.0))
+
+        # Newer version latches forced-update state and stops periodic checks
+        self.assertTrue(tracker.begin_check())
+        self.assertTrue(
+            tracker.finish_check('v1.1.0', 'https://example.invalid/salat-widget.pyz', None, 21000.0, notes='Fixes')
+        )
+        self.assertTrue(tracker.update_required)
+        self.assertEqual(tracker.required_version, 'v1.1.0')
+        self.assertEqual(tracker.required_url, 'https://example.invalid/salat-widget.pyz')
+        self.assertEqual(tracker.required_notes, 'Fixes')
+        self.assertFalse(tracker.should_check(999999.0))
+        self.assertFalse(tracker.begin_check())
+
+        # defer_initial_check pushes first check out by check_interval
+        deferred = UpdateCheckTracker(check_interval=14400.0, retry_interval=900.0)
+        deferred.defer_initial_check(500.0)
+        self.assertFalse(deferred.should_check(1000.0))
+        self.assertTrue(deferred.should_check(14900.0))
+
+    def test_forced_updates_enabled_env_override(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('SALAT_DISABLE_FORCED_UPDATE', None)
+            self.assertTrue(forced_updates_enabled())
+        with mock.patch.dict(os.environ, {'SALAT_DISABLE_FORCED_UPDATE': '1'}):
+            self.assertFalse(forced_updates_enabled())
+        with mock.patch.dict(os.environ, {'SALAT_DISABLE_FORCED_UPDATE': 'true'}):
+            self.assertFalse(forced_updates_enabled())
+        with mock.patch.dict(os.environ, {'SALAT_DISABLE_FORCED_UPDATE': '0'}):
+            self.assertTrue(forced_updates_enabled())
 
 
 if __name__ == '__main__':

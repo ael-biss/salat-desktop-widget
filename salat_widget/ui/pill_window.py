@@ -3,6 +3,7 @@
 import datetime
 import os
 import sys
+import time
 from typing import Callable, Dict, List, Optional, Set, Tuple
 
 import gi
@@ -21,9 +22,9 @@ from salat_widget.i18n import is_rtl, prayer_name, tr
 from salat_widget.models import ActivePrayer, PrayerEntry, UserConfig
 from salat_widget.services.audio_service import AudioService
 from salat_widget.services.config_service import ConfigService
-from salat_widget.services.prayer_service import PrayerService
+from salat_widget.services.prayer_service import PrayerService, SyncTracker, parse_day_data_date
 from salat_widget.services.system_service import SystemService
-from salat_widget.services.update_service import UpdateService
+from salat_widget.services.update_service import UpdateCheckTracker, UpdateService, forced_updates_enabled
 from salat_widget.services.x11_topbar import (
     BUTTON1_MASK,
     BUTTON2_MASK,
@@ -34,6 +35,7 @@ from salat_widget.ui.popup_window import PopupWindow
 from salat_widget.ui.schedule_window import ScheduleWindow
 from salat_widget.ui.settings_window import SettingsWindow
 from salat_widget.ui.styles import apply_rtl_layout, enable_rgba, load_mosque_icon
+from salat_widget.ui.update_window import UpdateWindow
 
 
 class PillWindow(Gtk.Window):
@@ -69,7 +71,11 @@ class PillWindow(Gtk.Window):
         self.day_data: Optional[Dict[str, str]] = initial_day_data
         self.entries: List[PrayerEntry] = []
         self.active: Optional[ActivePrayer] = None
-        self.last_fetch_date: Optional[datetime.date] = datetime.date.today() if initial_day_data else None
+        self.last_fetch_date: Optional[datetime.date] = parse_day_data_date(initial_day_data)
+        self._sync_tracker = SyncTracker(datetime.date.today())
+        self._update_tracker = UpdateCheckTracker()
+        if not check_updates:
+            self._update_tracker.defer_initial_check(time.monotonic())
         self.triggered_events: Set[str] = set(initial_triggered_events) if initial_triggered_events else set()
 
         self._pos_x: int = 0
@@ -155,6 +161,14 @@ class PillWindow(Gtk.Window):
             on_top_bar_preset=self.apply_top_bar_preset,
             on_reload_app=self.reload_app,
             on_quit_app=self.quit_app,
+            on_update_required=self._activate_forced_update,
+        )
+        self.update_win = UpdateWindow(
+            config_service=self.config_service,
+            update_service=self.update_service,
+            on_restart_after_update=self.restart_after_update,
+            on_quit_app=self.quit_app,
+            simulate=(self.simulate == 'update'),
         )
         self.schedule_win = ScheduleWindow(
             prayer_service=self.prayer_service,
@@ -196,8 +210,15 @@ class PillWindow(Gtk.Window):
             self.refresh_data(force=False)
         self._tick_source_id = GLib.timeout_add_seconds(1, self._on_tick)
 
-        if check_updates and self.update_service.is_configured and not self.simulate:
-            self.update_service.check_async(self._on_startup_update_check)
+        if self.simulate == 'update':
+            GLib.idle_add(
+                self._activate_forced_update,
+                'v9.9.9',
+                'https://example.invalid/salat-widget.pyz',
+                'Simulated mandatory update preview.',
+            )
+        elif check_updates and self.update_service.is_configured and not self.simulate:
+            self._trigger_update_check()
 
     def cleanup(self) -> None:
         if self._tick_source_id is not None:
@@ -210,6 +231,7 @@ class PillWindow(Gtk.Window):
         self.popup_win.destroy()
         self.schedule_win.destroy()
         self.settings_win.destroy()
+        self.update_win.cleanup()
         self.destroy()
 
     def _handle_top_bar_mode_changed(self, enabled: bool) -> bool:
@@ -228,20 +250,81 @@ class PillWindow(Gtk.Window):
         self.audio_service.stop()
         Gtk.main_quit()
 
-    def _on_startup_update_check(
+    def restart_after_update(self) -> None:
+        self.audio_service.stop()
+        if self._x11_monitor is not None:
+            self._x11_monitor.stop()
+            self._x11_monitor = None
+        self.update_service.restart_installed()
+
+    def _trigger_update_check(self) -> None:
+        if not self.update_service.is_configured or not forced_updates_enabled():
+            return
+        if not self._update_tracker.begin_check():
+            return
+        self.update_service.check_async(self._on_update_check_result)
+
+    def _on_update_check_result(
         self,
         remote_version: Optional[str],
-        _download_url: Optional[str],
-        _error: Optional[str],
+        download_url: Optional[str],
+        error: Optional[str],
     ) -> None:
-        if remote_version:
-            lang = self.config_service.config.language
-            GLib.idle_add(
-                self.system_service.notify,
-                tr(lang, 'notif_update_title'),
-                tr(lang, 'notif_update_body', version=remote_version),
-                self.config_service.config.notifications_enabled,
-            )
+        notes = self.update_service.last_release_notes
+        GLib.idle_add(
+            self._handle_update_check_result,
+            remote_version,
+            download_url,
+            error,
+            notes,
+        )
+
+    def _handle_update_check_result(
+        self,
+        remote_version: Optional[str],
+        download_url: Optional[str],
+        error: Optional[str],
+        notes: str,
+    ) -> bool:
+        activated = self._update_tracker.finish_check(
+            remote_version,
+            download_url,
+            error,
+            time.monotonic(),
+            notes=notes,
+        )
+        if activated and remote_version and download_url:
+            self._activate_forced_update(remote_version, download_url, notes)
+        return False
+
+    def _activate_forced_update(
+        self,
+        remote_version: str,
+        download_url: str,
+        notes: str = '',
+    ) -> None:
+        self._update_tracker.required_version = remote_version
+        self._update_tracker.required_url = download_url
+        self._update_tracker.required_notes = notes
+        self.audio_service.stop()
+        self.popup_win.hide()
+        self.schedule_win.hide()
+        self.settings_win.hide()
+        lang = self.config_service.config.language
+        self.system_service.notify(
+            tr(lang, 'notif_forced_update_title'),
+            tr(lang, 'notif_forced_update_body', version=remote_version),
+            self.config_service.config.notifications_enabled,
+        )
+        self._apply_forced_update_pill()
+        self.update_win.show_forced_update(remote_version, download_url, notes)
+
+    def _apply_forced_update_pill(self) -> None:
+        lang = self.config_service.config.language
+        self.pill.get_style_context().add_class('iqama-mode')
+        self._set_icon_red(True)
+        self.name_lbl.set_text(tr(lang, 'update_required_pill'))
+        self.time_lbl.set_text(self._update_tracker.required_version or '')
 
     def _on_config_changed(self, cfg: UserConfig) -> None:
         if cfg.position_locked:
@@ -251,6 +334,7 @@ class PillWindow(Gtk.Window):
         apply_rtl_layout(self, is_rtl(cfg.language), ltr_widgets=(self.time_lbl,))
         self.popup_win.apply_language(cfg.language)
         self.schedule_win.apply_language(cfg.language)
+        self.update_win.apply_language(cfg.language)
         self._on_tick()
         if self.popup_win.get_visible():
             self.popup_win.update_content(self.day_data, self.active, self.entries, datetime.datetime.now())
@@ -393,6 +477,9 @@ class PillWindow(Gtk.Window):
             return
         if not self._hit_test_top_bar(lx, ly):
             return
+        if self._update_tracker.update_required:
+            self.update_win.present_forced()
+            return
         if button == 2 and self.config_service.config.position_locked:
             return
         if button in (1, 2):
@@ -469,6 +556,9 @@ class PillWindow(Gtk.Window):
     # --- Floating Mode GTK Pointer Handlers ---
 
     def _on_button_press(self, _widget, event) -> bool:
+        if self._update_tracker.update_required:
+            self.update_win.present_forced()
+            return True
         if self.settings_win.get_visible() and not self.settings_win.is_modal_open:
             self.settings_win.close_window()
             return True
@@ -514,15 +604,18 @@ class PillWindow(Gtk.Window):
         return False
 
     def refresh_data(self, force: bool = False) -> None:
+        gen = self._sync_tracker.begin_fetch(force=force)
+        if gen is None:
+            return
         today = datetime.date.today()
         if not self.day_data:
             self.name_lbl.set_text(tr(self.config_service.config.language, 'syncing'))
 
         def handle_success(data: Dict[str, str]) -> None:
-            GLib.idle_add(self._on_data_loaded, data, today)
+            GLib.idle_add(self._on_data_loaded, data, today, gen)
 
         def handle_error(_msg: str) -> None:
-            GLib.idle_add(self._on_data_error)
+            GLib.idle_add(self._on_data_error, gen)
 
         self.prayer_service.fetch_async(
             today=today,
@@ -531,15 +624,19 @@ class PillWindow(Gtk.Window):
             on_error=handle_error,
         )
 
-    def _on_data_loaded(self, data: Dict[str, str], today: datetime.date) -> bool:
+    def _on_data_loaded(self, data: Dict[str, str], today: datetime.date, gen: int = 0) -> bool:
+        if not self._sync_tracker.finish_success(gen):
+            return False
         self.day_data = data
-        self.last_fetch_date = today
+        self.last_fetch_date = parse_day_data_date(data) or today
         self._on_tick()
         if self.popup_win.get_visible():
             self.popup_win.update_content(self.day_data, self.active, self.entries, datetime.datetime.now())
         return False
 
-    def _on_data_error(self) -> bool:
+    def _on_data_error(self, gen: int = 0) -> bool:
+        if not self._sync_tracker.finish_error(gen, time.monotonic()):
+            return False
         if not self.day_data:
             self.name_lbl.set_text(tr(self.config_service.config.language, 'offline'))
             self.time_lbl.set_text('--:--')
@@ -591,6 +688,18 @@ class PillWindow(Gtk.Window):
                     if (ptr[2] & expected_mask) == 0:
                         self._finish_raw_drag(self._raw_drag_button)
 
+        if self._update_tracker.update_required:
+            self._apply_forced_update_pill()
+            return True
+
+        if (
+            not self.simulate
+            and self.update_service.is_configured
+            and forced_updates_enabled()
+            and self._update_tracker.should_check(time.monotonic())
+        ):
+            self._trigger_update_check()
+
         now = datetime.datetime.now()
         today = now.date()
         cfg = self.config_service.config
@@ -601,8 +710,15 @@ class PillWindow(Gtk.Window):
                 self.entries, self.active, now = sim
                 today = now.date()
         else:
-            if self.last_fetch_date and self.last_fetch_date != today:
+            if self._sync_tracker.on_tick_date(today):
                 self.triggered_events.clear()
+
+            if self._sync_tracker.should_refresh(
+                has_day_data=bool(self.day_data),
+                last_fetch_date=self.last_fetch_date,
+                today=today,
+                now_mono=time.monotonic(),
+            ):
                 self.refresh_data(force=False)
 
             if not self.day_data:

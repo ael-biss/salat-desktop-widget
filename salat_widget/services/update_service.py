@@ -9,7 +9,90 @@ import zipfile
 from typing import Callable, Optional, Tuple
 
 from salat_widget import __version__
-from salat_widget.constants import INSTALL_BIN_PATH, UPDATE_MANIFEST_URL
+from salat_widget.constants import (
+    INSTALL_BIN_PATH,
+    UPDATE_CHECK_INTERVAL_SECONDS,
+    UPDATE_MANIFEST_URL,
+    UPDATE_RETRY_INTERVAL_SECONDS,
+)
+
+
+def forced_updates_enabled() -> bool:
+    """Return True unless explicitly disabled via SALAT_DISABLE_FORCED_UPDATE."""
+    return os.environ.get('SALAT_DISABLE_FORCED_UPDATE', '').strip().lower() not in ('1', 'true', 'yes')
+
+
+def parse_manifest(data: object) -> Tuple[Optional[str], Optional[str], str]:
+    """Parse custom version.json or GitHub Releases API manifest into (version, download_url, notes)."""
+    if not isinstance(data, dict):
+        return (None, None, '')
+
+    # Format 1: Custom version.json -> {"version": "1.1.0", "download_url": "https://..."}
+    if 'version' in data and 'download_url' in data:
+        notes = str(data.get('notes') or data.get('body') or '').strip()
+        return (str(data['version']), str(data['download_url']), notes)
+
+    # Format 2: GitHub Releases API -> {"tag_name": "v1.1.0", "assets": [...]}
+    tag = data.get('tag_name')
+    assets = data.get('assets')
+    if tag and isinstance(assets, list):
+        notes = str(data.get('body') or '').strip()
+        for asset in assets:
+            name = str(asset.get('name', ''))
+            if name.endswith('.pyz') or name == 'salat-widget':
+                return (str(tag), str(asset.get('browser_download_url', '')), notes)
+    return (None, None, '')
+
+
+class UpdateCheckTracker:
+    """Schedules periodic update checks and latches forced-update state once found."""
+
+    def __init__(
+        self,
+        check_interval: float = UPDATE_CHECK_INTERVAL_SECONDS,
+        retry_interval: float = UPDATE_RETRY_INTERVAL_SECONDS,
+    ) -> None:
+        self.check_interval = check_interval
+        self.retry_interval = retry_interval
+        self.in_progress: bool = False
+        self.next_check_at: float = 0.0
+        self.required_version: Optional[str] = None
+        self.required_url: Optional[str] = None
+        self.required_notes: str = ''
+
+    @property
+    def update_required(self) -> bool:
+        return bool(self.required_version and self.required_url)
+
+    def defer_initial_check(self, now_mono: float) -> None:
+        self.next_check_at = now_mono + self.check_interval
+
+    def should_check(self, now_mono: float) -> bool:
+        return not self.update_required and not self.in_progress and now_mono >= self.next_check_at
+
+    def begin_check(self) -> bool:
+        if self.in_progress or self.update_required:
+            return False
+        self.in_progress = True
+        return True
+
+    def finish_check(
+        self,
+        remote_version: Optional[str],
+        download_url: Optional[str],
+        error: Optional[str],
+        now_mono: float,
+        notes: str = '',
+    ) -> bool:
+        self.in_progress = False
+        if remote_version and download_url:
+            self.required_version = remote_version
+            self.required_url = download_url
+            self.required_notes = notes
+            return True
+        delay = self.retry_interval if error else self.check_interval
+        self.next_check_at = now_mono + delay
+        return False
 
 
 def parse_semver(version_str: str) -> Tuple[int, ...]:
@@ -28,6 +111,7 @@ def is_newer_version(remote: str, local: str = __version__) -> bool:
 class UpdateService:
     def __init__(self, manifest_url: str = UPDATE_MANIFEST_URL) -> None:
         self.manifest_url = (manifest_url or '').strip()
+        self.last_release_notes: str = ''
 
     @property
     def is_configured(self) -> bool:
@@ -116,19 +200,6 @@ class UpdateService:
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode('utf-8'))
 
-        if not isinstance(data, dict):
-            return (None, None)
-
-        # Format 1: Custom version.json -> {"version": "1.1.0", "download_url": "https://..."}
-        if 'version' in data and 'download_url' in data:
-            return (str(data['version']), str(data['download_url']))
-
-        # Format 2: GitHub Releases API -> {"tag_name": "v1.1.0", "assets": [...]}
-        tag = data.get('tag_name')
-        assets = data.get('assets')
-        if tag and isinstance(assets, list):
-            for asset in assets:
-                name = str(asset.get('name', ''))
-                if name.endswith('.pyz') or name == 'salat-widget':
-                    return (str(tag), str(asset.get('browser_download_url', '')))
-        return (None, None)
+        version, download_url, notes = parse_manifest(data)
+        self.last_release_notes = notes
+        return (version, download_url)

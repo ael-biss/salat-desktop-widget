@@ -22,9 +22,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description='Sala Al Jadida Salat Desktop Widget')
     parser.add_argument(
         '--simulate',
-        choices=['adhan', 'iqama', 'jumaa'],
+        choices=['adhan', 'iqama', 'jumaa', 'update'],
         default=None,
-        help='Run a live visual/audio simulation for adhan, iqama (red icon), or jumaa reminder',
+        help='Run a live visual/audio simulation for adhan, iqama (red icon), jumaa reminder, or forced update',
     )
     return parser.parse_args()
 
