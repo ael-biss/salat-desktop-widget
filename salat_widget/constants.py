@@ -21,6 +21,8 @@ INSTALL_BIN_PATH = os.path.expanduser('~/.local/bin/salat-widget')
 CONFIG_DIR = os.path.expanduser('~/.config/salat-widget')
 CONFIG_FILE = os.path.join(CONFIG_DIR, 'config.json')
 CACHE_FILE = os.path.join(CONFIG_DIR, 'cache.json')
+DESKTOP_APPS_DIR = os.path.expanduser('~/.local/share/applications')
+DESKTOP_APP_FILE = os.path.join(DESKTOP_APPS_DIR, 'salat-desktop-widget.desktop')
 
 
 def _resolve_assets_dir() -> str:

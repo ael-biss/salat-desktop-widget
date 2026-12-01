@@ -22,6 +22,7 @@ from salat_widget.i18n import is_rtl, prayer_name, tr
 from salat_widget.models import ActivePrayer, PrayerEntry, UserConfig
 from salat_widget.services.audio_service import AudioService
 from salat_widget.services.config_service import ConfigService
+from salat_widget.services.desktop_entry import ensure_desktop_entry
 from salat_widget.services.prayer_service import PrayerService, SyncTracker, parse_day_data_date
 from salat_widget.services.system_service import SystemService
 from salat_widget.services.update_service import UpdateCheckTracker, UpdateService, forced_updates_enabled
@@ -248,6 +249,8 @@ class PillWindow(Gtk.Window):
 
     def quit_app(self) -> None:
         self.audio_service.stop()
+        if not self.simulate:
+            ensure_desktop_entry()
         Gtk.main_quit()
 
     def restart_after_update(self) -> None:

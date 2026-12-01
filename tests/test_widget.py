@@ -19,6 +19,11 @@ from salat_widget.core.calculator import (
 )
 from salat_widget.i18n import STRINGS, format_date, is_rtl, normalize_lang, prayer_name, tr
 from salat_widget.models import UserConfig
+from salat_widget.services.desktop_entry import (
+    build_desktop_entry,
+    ensure_desktop_entry,
+    resolve_launch_command,
+)
 from salat_widget.services.prayer_service import PrayerService, SyncTracker, parse_day_data_date
 from salat_widget.services.update_service import (
     UpdateCheckTracker,
@@ -413,6 +418,63 @@ class TestSalatWidget(unittest.TestCase):
             self.assertFalse(forced_updates_enabled())
         with mock.patch.dict(os.environ, {'SALAT_DISABLE_FORCED_UPDATE': '0'}):
             self.assertTrue(forced_updates_enabled())
+
+    def test_desktop_entry_generation_and_idempotency(self):
+        entry = build_desktop_entry('/usr/bin/python3 /tmp/run.py', icon_path='/tmp/mosque.svg')
+        self.assertIn('[Desktop Entry]', entry)
+        self.assertIn('Type=Application', entry)
+        self.assertIn('Name=Salat Desktop Widget', entry)
+        self.assertIn('Name[ar]=مواقيت الصلاة', entry)
+        self.assertIn('Exec=/usr/bin/python3 /tmp/run.py', entry)
+        self.assertIn('Icon=/tmp/mosque.svg', entry)
+        self.assertIn('Terminal=false', entry)
+        self.assertIn('Categories=Utility;Clock;', entry)
+        self.assertIn('Keywords=', entry)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            desktop_path = os.path.join(tmpdir, 'apps', 'salat-desktop-widget.desktop')
+            written = ensure_desktop_entry(
+                desktop_file=desktop_path,
+                exec_cmd='/tmp/salat-widget',
+                icon_path='/tmp/mosque.svg',
+                run_update_db=False,
+            )
+            self.assertEqual(written, desktop_path)
+            self.assertEqual(os.listdir(os.path.dirname(desktop_path)), ['salat-desktop-widget.desktop'])
+            mtime_first = os.stat(desktop_path).st_mtime_ns
+
+            # Calling again with identical content should not rewrite
+            ensure_desktop_entry(
+                desktop_file=desktop_path,
+                exec_cmd='/tmp/salat-widget',
+                icon_path='/tmp/mosque.svg',
+                run_update_db=False,
+            )
+            self.assertEqual(os.stat(desktop_path).st_mtime_ns, mtime_first)
+
+            # Updating exec_cmd rewrites atomically
+            ensure_desktop_entry(
+                desktop_file=desktop_path,
+                exec_cmd='/tmp/salat-widget-new',
+                icon_path='/tmp/mosque.svg',
+                run_update_db=False,
+            )
+            with open(desktop_path, 'r', encoding='utf-8') as f:
+                self.assertIn('Exec=/tmp/salat-widget-new', f.read())
+
+            # Paths with spaces are double-quoted per FreeDesktop spec
+            spaced_dir = os.path.join(tmpdir, 'my apps')
+            os.makedirs(spaced_dir)
+            spaced_run = os.path.join(spaced_dir, 'run.py')
+            with open(spaced_run, 'w', encoding='utf-8') as f:
+                f.write('')
+            cmd = resolve_launch_command(
+                install_bin_path=os.path.join(tmpdir, 'missing-bin'),
+                argv0=spaced_run,
+                executable='/usr/bin/python3',
+                repo_dir=spaced_dir,
+            )
+            self.assertEqual(cmd, f'/usr/bin/python3 "{os.path.abspath(spaced_run)}"')
 
 
 if __name__ == '__main__':

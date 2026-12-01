@@ -8,6 +8,8 @@ INSTALL_BIN    := $(BIN_DIR)/salat-widget
 DATA_DIR       := $(HOME)/.local/share/salat-widget
 AUTOSTART_DIR  := $(HOME)/.config/autostart
 AUTOSTART_FILE := $(AUTOSTART_DIR)/salat-desktop-widget.desktop
+APPS_DIR       := $(HOME)/.local/share/applications
+APP_DESKTOP_FILE := $(APPS_DIR)/salat-desktop-widget.desktop
 BUNDLE         := dist/salat-widget.pyz
 
 .PHONY: all build install uninstall run stop autostart disable-autostart check test sim-adhan sim-iqama sim-jumaa help
@@ -20,21 +22,25 @@ build:
 
 # Install standalone executable to ~/.local/bin/salat-widget + autostart (survives deleting source repo)
 install: build
-	@mkdir -p "$(BIN_DIR)" "$(AUTOSTART_DIR)"
+	@mkdir -p "$(BIN_DIR)" "$(AUTOSTART_DIR)" "$(APPS_DIR)"
 	@cp -f "$(BUNDLE)" "$(INSTALL_BIN)"
 	@chmod +x "$(INSTALL_BIN)"
 	@printf '[Desktop Entry]\nType=Application\nName=Salat Desktop Widget\nComment=Sala Al Jadida Prayer Times & Iqama Widget\nExec=%s\nTerminal=false\nX-GNOME-Autostart-enabled=true\n' "$(INSTALL_BIN)" > "$(AUTOSTART_FILE)"
+	@printf '[Desktop Entry]\nType=Application\nVersion=1.0\nName=Salat Desktop Widget\nName[ar]=مواقيت الصلاة\nGenericName=Prayer Times Widget\nGenericName[ar]=تطبيق مواقيت الصلاة\nComment=Sala Al Jadida Prayer Times & Iqama Desktop Widget\nComment[ar]=مواقيت الصلاة والإقامة في سلا الجديدة\nExec=%s\nIcon=%s/assets/mosque.svg\nTerminal=false\nCategories=Utility;Clock;\nKeywords=salat;prayer;adhan;iqama;mosque;islam;sala;صلاة;مواقيت;أذان;إقامة;\nStartupNotify=false\n' "$(INSTALL_BIN)" "$(DATA_DIR)" > "$(APP_DESKTOP_FILE)"
+	@command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$(APPS_DIR)" 2>/dev/null || true
 	@pkill -f "salat-desktop-widget/[r]un.py" 2>/dev/null || true
 	@pkill -f "\.local/bin/[s]alat-widget" 2>/dev/null || true
 	@nohup "$(INSTALL_BIN)" >/dev/null 2>&1 </dev/null &
 	@echo "✔ Installed standalone app to $(INSTALL_BIN)"
 	@echo "✔ Autostart enabled at $(AUTOSTART_FILE)"
+	@echo "✔ App launcher installed at $(APP_DESKTOP_FILE)"
 	@echo "✔ Safe to delete source folder — app runs independently!"
 
 uninstall:
 	@pkill -f "\.local/bin/[s]alat-widget" 2>/dev/null || true
 	@pkill -f "salat-desktop-widget/[r]un.py" 2>/dev/null || true
-	@rm -f "$(INSTALL_BIN)" "$(AUTOSTART_FILE)"
+	@rm -f "$(INSTALL_BIN)" "$(AUTOSTART_FILE)" "$(APP_DESKTOP_FILE)"
+	@command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$(APPS_DIR)" 2>/dev/null || true
 	@rm -rf "$(DATA_DIR)"
 	@echo "✔ Uninstalled Salat Desktop Widget."
 

@@ -11,6 +11,7 @@ from gi.repository import Gtk
 
 from salat_widget.services.audio_service import AudioService
 from salat_widget.services.config_service import ConfigService
+from salat_widget.services.desktop_entry import ensure_desktop_entry
 from salat_widget.services.prayer_service import PrayerService
 from salat_widget.services.system_service import SystemService
 from salat_widget.services.update_service import UpdateService
@@ -37,6 +38,8 @@ class AppController:
         self.audio_service = AudioService()
         self.system_service = SystemService()
         self.update_service = UpdateService()
+        if not self.simulate:
+            ensure_desktop_entry()
         self.pill: Optional[PillWindow] = None
         self._create_pill(check_updates=True)
 
