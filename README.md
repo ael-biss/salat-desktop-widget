@@ -16,21 +16,25 @@ This downloads the compiled single-file bundle to `~/.local/bin/salat-widget`, e
 ### Floating Desktop Pill
 ![Floating Desktop Pill](assets/widget_image.png)
 
-### Prayer Schedule Popup
+### Dynamic Island Prayer Schedule (Animated Day & Night Sky)
 ![Prayer Schedule Popup](assets/window_display.png)
+
+### Inline Dynamic Island Settings
+![Inline Dynamic Island Settings](assets/settings_display.png)
 
 ### Full Monthly Schedule
 ![Full Monthly Schedule](assets/monthly_schedule.png)
 
 ## Features
-- **Always-on-top floating pill**: Pinned across all workspaces (hidden from taskbar/Alt-Tab), defaults to top-left, draggable anywhere.
-- **Red Iqama Alert Mode**: Switches the minaret icon and pill/hero theme from green to red during the Iqama countdown.
-- **Full Monthly Schedule**: View the entire Hijri/Gregorian month table from the popup.
-- **Jumu'ah (Friday) Reminder**: Configurable reminder notification before Friday prayer, plus `Jumu'ah` label on Fridays.
-- **Full Settings Window** (explicit **Save / Cancel**):
+- **Dynamic Island Capsule Pill**: Docks cleanly in the GNOME Top Bar (X11) or floats across all workspaces (hidden from taskbar/Alt-Tab), draggable and pinnable.
+- **Live Animated 24-Hour Moroccan Waterfront Sky**: Cairo-rendered sky hero with sun/moon arc, twinkling stars, drifting clouds, emerald-lit Hassan II minaret, palm silhouettes, and shimmering water reflections anchored to Sala Al Jadida prayer times.
+- **Hijri & Gregorian Dates + English & Arabic (RTL)**: Displays both calendars with full instant LTR/RTL layout switching.
+- **Red Iqama Alert Mode**: Switches the mosque emblem, pill, sky hero, and active prayer row to crimson during the Iqama countdown.
+- **Inline Dynamic Island Settings**: Smoothly morphs the same popup window into a tabbed settings panel (**General**, **Iqama**, **Alerts**, **About**) with explicit **Save / Cancel**:
   - Customize Iqama delays per prayer (Fajr, Dhuhr, Asr, Maghrib, Isha).
-  - Toggle Desktop Notifications, Jumu'ah Reminder, Adhan Audio (with custom file picker + Test/Stop), and Auto-Lock (`ft_lock` or custom command).
-  - Built-in **Check for Updates / Install** powered by GitHub Releases.
+  - Toggle Desktop Notifications, Jumu'ah Friday Reminder, Adhan Audio (with custom file picker + Test/Stop), and Auto-Lock (`ft_lock` or custom command).
+  - Built-in **Automatic & Mandatory Updates** with main-home update badge and rate-limit-free GitHub Releases fallback.
+- **Full Monthly Schedule**: View the entire Hijri/Gregorian month table from the popup.
 
 ## Developer Commands
 
@@ -41,6 +45,7 @@ make install    # Build & install locally to ~/.local/bin/salat-widget + autosta
 make uninstall  # Remove installed app, assets, and autostart
 make run        # Run directly from source
 make stop       # Stop running widget
+make sim-sky    # Simulate 24h animated day/night waterfront sky cycle
 make sim-adhan  # Simulate Adhan -> Red Iqama transition
 make sim-iqama  # Simulate Red Iqama countdown
 make sim-jumaa  # Simulate Friday Jumu'ah reminder
