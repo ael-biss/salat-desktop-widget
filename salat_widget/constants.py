@@ -50,6 +50,9 @@ def _resolve_assets_dir() -> str:
 ASSETS_DIR = _resolve_assets_dir()
 DEFAULT_ICON_PATH = os.path.join(ASSETS_DIR, 'mosque.svg')
 RED_ICON_PATH = os.path.join(ASSETS_DIR, 'mosque_red.svg')
+PIN_ICON_PATH = os.path.join(ASSETS_DIR, 'pin_icon.svg')
+RELOAD_ICON_PATH = os.path.join(ASSETS_DIR, 'reload_icon.svg')
+SETTINGS_ICON_PATH = os.path.join(ASSETS_DIR, 'settings-general.svg')
 DEFAULT_ADHAN_PATH = os.path.join(ASSETS_DIR, 'adan.mp3')
 
 PRAYER_ORDER = ('Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Ishae')

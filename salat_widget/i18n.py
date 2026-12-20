@@ -51,18 +51,54 @@ AR_MONTHS = (
     'ديسمبر',
 )
 
+HIJRI_MONTHS_EN = (
+    'Muharram',
+    'Safar',
+    'Rabi Al-Awwal',
+    'Rabi Al-Thani',
+    'Jumada Al-Awwal',
+    'Jumada Al-Thani',
+    'Rajab',
+    'Shaban',
+    'Ramadan',
+    'Shawwal',
+    'Dhul Qadah',
+    'Dhul Hijjah',
+)
+
+HIJRI_MONTHS_AR = (
+    'محرم',
+    'صفر',
+    'ربيع الأول',
+    'ربيع الآخر',
+    'جمادى الأولى',
+    'جمادى الآخرة',
+    'رجب',
+    'شعبان',
+    'رمضان',
+    'شوال',
+    'ذو القعدة',
+    'ذو الحجة',
+)
+
 STRINGS: Dict[str, Dict[str, str]] = {
     'en': {
         'app_name': 'Salat Desktop Widget',
         'city_name': 'Sala Al Jadida',
+        'city_region': 'Salé, Morocco',
         'salat': 'Salat',
         'syncing': 'Sync...',
         'offline': 'Offline',
         'iqama_prefix': 'Iqama {prayer}',
         'next_prayer': 'NEXT PRAYER',
+        'next_prayer_label': 'Next Prayer',
+        'time_remaining_until': 'Time remaining until {prayer}',
+        'iqama_remaining_for': 'Iqama starting for {prayer}',
         'iqama_countdown': 'IQAMA COUNTDOWN',
+        'iqama_countdown_label': 'Iqama Countdown',
         'loading_schedule': 'Loading Sala Al Jadida schedule...',
         'view_monthly_schedule': 'View Full Monthly Schedule',
+        'monthly_schedule': 'Monthly Schedule',
         'settings': 'Settings',
         'refresh': 'Refresh',
         'reload_app': 'Reload App',
@@ -77,6 +113,19 @@ STRINGS: Dict[str, Dict[str, str]] = {
         'settings_win_title': 'Salat Widget Settings',
         'widget_settings': 'Widget Settings',
         'settings_subtitle': 'City: {city} • Click Save to apply changes',
+        'settings_island_subtitle': '{city} · Essentials first',
+        'tab_general': 'General',
+        'tab_iqama': 'Iqama',
+        'tab_alerts': 'Alerts',
+        'tab_about': 'About',
+        'sec_schedule': 'PRAYER SCHEDULE',
+        'status_synced': 'Synced',
+        'sec_app_controls': 'APP CONTROLS',
+        'sec_updates': 'UPDATES & VERSION',
+        'preset_left_short': 'Left',
+        'preset_right_short': 'Right',
+        'preset_far_right_short': 'Far Right',
+        'back': 'Back',
         'sec_language': 'LANGUAGE',
         'language_label': 'Interface Language',
         'sec_top_bar': 'TOP BAR & POSITION',
@@ -158,14 +207,20 @@ STRINGS: Dict[str, Dict[str, str]] = {
     'ar': {
         'app_name': 'مواقيت الصلاة',
         'city_name': 'سلا الجديدة',
+        'city_region': 'سلا، المغرب',
         'salat': 'الصلاة',
         'syncing': 'مزامنة...',
         'offline': 'غير متصل',
         'iqama_prefix': 'إقامة {prayer}',
         'next_prayer': 'الصلاة القادمة',
+        'next_prayer_label': 'الصلاة القادمة',
+        'time_remaining_until': 'الوقت المتبقي لصلاة {prayer}',
+        'iqama_remaining_for': 'تقام صلاة {prayer} خلال',
         'iqama_countdown': 'العد التنازلي للإقامة',
+        'iqama_countdown_label': 'العد التنازلي للإقامة',
         'loading_schedule': 'جاري تحميل مواقيت سلا الجديدة...',
         'view_monthly_schedule': 'عرض جدول الشهر الكامل',
+        'monthly_schedule': 'الجدول الشهري',
         'settings': 'الإعدادات',
         'refresh': 'تحديث',
         'reload_app': 'إعادة التشغيل',
@@ -180,6 +235,19 @@ STRINGS: Dict[str, Dict[str, str]] = {
         'settings_win_title': 'إعدادات مواقيت الصلاة',
         'widget_settings': 'إعدادات التطبيق',
         'settings_subtitle': 'المدينة: {city} • اضغط حفظ لتطبيق التغييرات',
+        'settings_island_subtitle': '{city} · الإعدادات الأساسية',
+        'tab_general': 'عام',
+        'tab_iqama': 'الإقامة',
+        'tab_alerts': 'التنبيهات',
+        'tab_about': 'حول',
+        'sec_schedule': 'جدول المواقيت',
+        'status_synced': 'متزامن',
+        'sec_app_controls': 'التحكم بالتطبيق',
+        'sec_updates': 'التحديثات والإصدار',
+        'preset_left_short': 'يسار',
+        'preset_right_short': 'يمين',
+        'preset_far_right_short': 'أقصى اليمين',
+        'back': 'رجوع',
         'sec_language': 'اللغة',
         'language_label': 'لغة الواجهة',
         'sec_top_bar': 'الشريط العلوي والموقع',
@@ -293,3 +361,51 @@ def format_date(dt: datetime.datetime, lang: str = 'en') -> str:
         month_name = AR_MONTHS[dt.month - 1]
         return f'{day_name}، {dt.day} {month_name} {dt.year}'
     return dt.strftime('%A, %d %b %Y')
+
+
+def format_short_date(dt: datetime.datetime, lang: str = 'en') -> str:
+    if normalize_lang(lang) == 'ar':
+        day_name = AR_WEEKDAYS[dt.weekday()]
+        month_name = AR_MONTHS[dt.month - 1]
+        return f'{day_name}، {dt.day} {month_name} {dt.year}'
+    return f'{dt.strftime("%a, %b")} {dt.day}, {dt.year}'
+
+
+def gregorian_to_hijri(date_obj: datetime.date) -> tuple:
+    """Compute tabular Civil Islamic (Hijri) (year, month_1_12, day) from a Gregorian date."""
+    y, m, d = date_obj.year, date_obj.month, date_obj.day
+    jd = (
+        (1461 * (y + 4800 + (m - 14) // 12)) // 4
+        + (367 * (m - 2 - 12 * ((m - 14) // 12))) // 12
+        - (3 * ((y + 4900 + (m - 14) // 12) // 100)) // 4
+        + d
+        - 32075
+    )
+    l = jd - 1948440 + 10632
+    n = (l - 1) // 10631
+    l = l - 10631 * n + 354
+    j = ((10985 - l) // 5316) * ((50 * l) // 17719) + (l // 5670) * ((43 * l) // 15238)
+    l = l - ((30 - j) // 15) * ((17719 * j) // 50) - (j // 16) * ((15238 * j) // 43) + 29
+    h_month = (24 * l) // 709
+    h_day = l - (709 * h_month) // 24
+    h_year = 30 * n + j - 30
+    return (h_year, max(1, min(12, h_month)), max(1, min(30, h_day)))
+
+
+def format_hijri_date(
+    dt: datetime.datetime,
+    lang: str = 'en',
+    day_data: dict = None,
+) -> str:
+    """Format Hijri date using API metadata when available, falling back to tabular calculation."""
+    norm = normalize_lang(lang)
+    if isinstance(day_data, dict):
+        h_day = str(day_data.get('hijri_day') or '').strip()
+        h_month = str(day_data.get('hijri_month') or '').strip()
+        if h_day and h_month and norm == 'ar':
+            return f'{h_day} {h_month}'
+    h_year, h_month_idx, h_day_num = gregorian_to_hijri(dt.date())
+    if isinstance(day_data, dict) and str(day_data.get('hijri_day') or '').isdigit():
+        h_day_num = int(day_data['hijri_day'])
+    months = HIJRI_MONTHS_AR if norm == 'ar' else HIJRI_MONTHS_EN
+    return f'{h_day_num} {months[h_month_idx - 1]} {h_year}'

@@ -34,7 +34,6 @@ from salat_widget.services.x11_topbar import (
 )
 from salat_widget.ui.popup_window import PopupWindow
 from salat_widget.ui.schedule_window import ScheduleWindow
-from salat_widget.ui.settings_window import SettingsWindow
 from salat_widget.ui.styles import apply_rtl_layout, enable_rgba, load_mosque_icon
 from salat_widget.ui.update_window import UpdateWindow
 
@@ -152,18 +151,6 @@ class PillWindow(Gtk.Window):
         self.time_lbl.get_style_context().add_class('salat-pill-time')
         self.pill.pack_start(self.time_lbl, False, False, 0)
 
-        self.settings_win = SettingsWindow(
-            config_service=self.config_service,
-            audio_service=self.audio_service,
-            update_service=self.update_service,
-            on_reset_position=self.reset_position,
-            on_refresh_schedule=lambda: self.refresh_data(force=True),
-            on_top_bar_mode_changed=self._handle_top_bar_mode_changed,
-            on_top_bar_preset=self.apply_top_bar_preset,
-            on_reload_app=self.reload_app,
-            on_quit_app=self.quit_app,
-            on_update_required=self._activate_forced_update,
-        )
         self.update_win = UpdateWindow(
             config_service=self.config_service,
             update_service=self.update_service,
@@ -177,11 +164,16 @@ class PillWindow(Gtk.Window):
         )
         self.popup_win = PopupWindow(
             config_service=self.config_service,
-            on_open_settings=self.settings_win.open_window,
             on_open_schedule=self.schedule_win.open_window,
             on_refresh=lambda: self.refresh_data(force=True),
+            audio_service=self.audio_service,
+            update_service=self.update_service,
+            on_reset_position=self.reset_position,
+            on_top_bar_mode_changed=self._handle_top_bar_mode_changed,
+            on_top_bar_preset=self.apply_top_bar_preset,
             on_reload=self.reload_app,
             on_quit=self.quit_app,
+            on_update_required=self._activate_forced_update,
         )
 
         self.connect('size-allocate', self._on_size_allocate)
@@ -209,7 +201,11 @@ class PillWindow(Gtk.Window):
             self._on_tick()
         else:
             self.refresh_data(force=False)
-        self._tick_source_id = GLib.timeout_add_seconds(1, self._on_tick)
+        if self.simulate == 'sky':
+            self._tick_source_id = GLib.timeout_add(40, self._on_tick)
+            GLib.timeout_add(250, self._open_sky_sim_popup)
+        else:
+            self._tick_source_id = GLib.timeout_add_seconds(1, self._on_tick)
 
         if self.simulate == 'update':
             GLib.idle_add(
@@ -231,7 +227,6 @@ class PillWindow(Gtk.Window):
         self.config_service.unsubscribe(self._on_config_changed)
         self.popup_win.destroy()
         self.schedule_win.destroy()
-        self.settings_win.destroy()
         self.update_win.cleanup()
         self.destroy()
 
@@ -310,9 +305,8 @@ class PillWindow(Gtk.Window):
         self._update_tracker.required_url = download_url
         self._update_tracker.required_notes = notes
         self.audio_service.stop()
-        self.popup_win.hide()
+        self.popup_win.hide_popup()
         self.schedule_win.hide()
-        self.settings_win.hide()
         lang = self.config_service.config.language
         self.system_service.notify(
             tr(lang, 'notif_forced_update_title'),
@@ -472,11 +466,9 @@ class PillWindow(Gtk.Window):
         lx, ly = self._x11_to_logical(rx_px, ry_px)
         geo, panel_h = self._get_monitor_metrics()
         in_top_bar = geo.y <= ly <= geo.y + panel_h
-        if in_top_bar and self.settings_win.get_visible() and not self.settings_win.is_modal_open:
-            self.settings_win.close_window()
-            return
         if in_top_bar and self.popup_win.get_visible() and not self._hit_test_top_bar(lx, ly):
-            self.popup_win.hide()
+            if not self.popup_win.is_modal_open:
+                self.popup_win.hide_popup()
             return
         if not self._hit_test_top_bar(lx, ly):
             return
@@ -493,9 +485,8 @@ class PillWindow(Gtk.Window):
             self._raw_drag_start_y = ly
             self._raw_win_start_x = self._pos_x
         elif button == 3:
-            self.popup_win.hide()
             self.schedule_win.hide()
-            self.settings_win.open_window()
+            self.popup_win.open_settings_near(self, self.day_data, self.active, self.entries)
 
     def _finish_raw_drag(self, button: int) -> None:
         was_moved = self._raw_drag_moved
@@ -524,7 +515,7 @@ class PillWindow(Gtk.Window):
         if abs(dx) > 6:
             self._raw_drag_moved = True
             if self.popup_win.get_visible():
-                self.popup_win.hide()
+                self.popup_win.hide_popup()
             nx, ny = self._clamp_position(self._raw_win_start_x + dx, self._top_bar_y())
             self._move_to(nx, ny)
 
@@ -547,7 +538,7 @@ class PillWindow(Gtk.Window):
             self._hidden_by_env = True
             self._raw_dragging = False
             self._set_raw_hover(False)
-            self.popup_win.hide()
+            self.popup_win.hide_popup()
             self.hide()
         elif not should_hide and self._hidden_by_env:
             self._hidden_by_env = False
@@ -562,9 +553,6 @@ class PillWindow(Gtk.Window):
         if self._update_tracker.update_required:
             self.update_win.present_forced()
             return True
-        if self.settings_win.get_visible() and not self.settings_win.is_modal_open:
-            self.settings_win.close_window()
-            return True
         if event.button == 1:
             self._dragging = True
             self._drag_moved = False
@@ -573,9 +561,8 @@ class PillWindow(Gtk.Window):
             self._win_start_x, self._win_start_y = self.get_position()
             return True
         if event.button == 3:
-            self.popup_win.hide()
             self.schedule_win.hide()
-            self.settings_win.open_window()
+            self.popup_win.open_settings_near(self, self.day_data, self.active, self.entries)
             return True
         return False
 
@@ -587,7 +574,7 @@ class PillWindow(Gtk.Window):
         if abs(dx) > 4 or abs(dy) > 4:
             self._drag_moved = True
             if self.popup_win.get_visible():
-                self.popup_win.hide()
+                self.popup_win.hide_popup()
             nx, ny = self._clamp_position(self._win_start_x + dx, self._win_start_y + dy)
             self._move_to(nx, ny)
         return True
@@ -653,9 +640,34 @@ class PillWindow(Gtk.Window):
         if pixbuf:
             self.icon_widget.set_from_pixbuf(pixbuf)
 
+    def _open_sky_sim_popup(self) -> bool:
+        if self.simulate == 'sky' and not self.popup_win.get_visible():
+            self._on_tick()
+            self.popup_win.toggle_near(self, self.day_data, self.active, self.entries)
+        return False
+
     def _build_simulated_state(self, now: datetime.datetime) -> Optional[tuple]:
         elapsed = (now - self._sim_start).total_seconds()
         lang = self.config_service.config.language
+        if self.simulate == 'sky':
+            if not self.day_data:
+                self.day_data = {
+                    'Fajr': '05:53',
+                    'Chourouq': '07:25',
+                    'Dhuhr': '12:30',
+                    'Asr': '15:04',
+                    'Maghrib': '17:26',
+                    'Ishae': '18:46',
+                }
+            # 10 seconds = full 24-hour sky cycle
+            cycle_minutes = ((elapsed / 10.0) * 1440.0) % 1440.0
+            sim_now = now.replace(hour=0, minute=0, second=0, microsecond=0) + datetime.timedelta(
+                minutes=cycle_minutes
+            )
+            delays = self.config_service.config.iqama_delays
+            entries = parse_prayer_entries(self.day_data, delays, sim_now, lang=lang)
+            active = find_active_prayer(entries, delays, sim_now)
+            return (entries, active, sim_now)
         if self.simulate == 'adhan':
             adhan_dt = self._sim_start + datetime.timedelta(seconds=3)
             iqama_dt = adhan_dt + datetime.timedelta(seconds=15)
@@ -735,8 +747,8 @@ class PillWindow(Gtk.Window):
 
         lang = cfg.language
 
-        # Jumu'ah (Friday) reminder check
-        if cfg.friday_reminder_enabled:
+        # Jumu'ah (Friday) reminder check (skip during sky time-lapse preview)
+        if cfg.friday_reminder_enabled and self.simulate != 'sky':
             rem_min = check_jumaa_reminder(self.entries, now, cfg.friday_reminder_minutes)
             if rem_min is not None:
                 jumaa_key = f'{today.isoformat()}-jumaa'
@@ -759,30 +771,31 @@ class PillWindow(Gtk.Window):
             self.name_lbl.set_text(tr(lang, 'iqama_prefix', prayer=prayer.name))
             self.time_lbl.set_text(format_countdown(diff))
 
-            adhan_key = f'{today.isoformat()}-adhan-{prayer.key}'
-            if adhan_key not in self.triggered_events and (now - prayer.adhan_dt).total_seconds() < 15:
-                self.triggered_events.add(adhan_key)
-                self.system_service.notify(
-                    tr(lang, 'notif_adhan_title', prayer=prayer.name),
-                    tr(lang, 'notif_adhan_body', prayer=prayer.name),
-                    enabled=cfg.notifications_enabled,
-                )
-                if cfg.audio_enabled:
-                    self.audio_service.play(cfg.adhan_audio_path)
-
-            if diff <= 1:
-                iqama_key = f'{today.isoformat()}-iqama-{prayer.key}'
-                if iqama_key not in self.triggered_events:
-                    self.triggered_events.add(iqama_key)
+            if self.simulate != 'sky':
+                adhan_key = f'{today.isoformat()}-adhan-{prayer.key}'
+                if adhan_key not in self.triggered_events and (now - prayer.adhan_dt).total_seconds() < 15:
+                    self.triggered_events.add(adhan_key)
                     self.system_service.notify(
-                        tr(lang, 'notif_iqama_title', prayer=prayer.name),
-                        tr(lang, 'notif_iqama_body', prayer=prayer.name),
+                        tr(lang, 'notif_adhan_title', prayer=prayer.name),
+                        tr(lang, 'notif_adhan_body', prayer=prayer.name),
                         enabled=cfg.notifications_enabled,
                     )
-                    self.system_service.lock_screen(
-                        command=cfg.custom_lock_command,
-                        enabled=cfg.lock_enabled,
-                    )
+                    if cfg.audio_enabled:
+                        self.audio_service.play(cfg.adhan_audio_path)
+
+                if diff <= 1:
+                    iqama_key = f'{today.isoformat()}-iqama-{prayer.key}'
+                    if iqama_key not in self.triggered_events:
+                        self.triggered_events.add(iqama_key)
+                        self.system_service.notify(
+                            tr(lang, 'notif_iqama_title', prayer=prayer.name),
+                            tr(lang, 'notif_iqama_body', prayer=prayer.name),
+                            enabled=cfg.notifications_enabled,
+                        )
+                        self.system_service.lock_screen(
+                            command=cfg.custom_lock_command,
+                            enabled=cfg.lock_enabled,
+                        )
         else:
             ctx.remove_class('iqama-mode')
             self._set_icon_red(False)
@@ -791,6 +804,6 @@ class PillWindow(Gtk.Window):
             self.time_lbl.set_text(format_countdown(diff))
 
         if self.popup_win.get_visible():
-            self.popup_win.update_hero(self.active, self.entries, now)
+            self.popup_win.update_hero(self.active, self.entries, now, day_data=self.day_data)
 
         return True

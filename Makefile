@@ -12,7 +12,7 @@ APPS_DIR       := $(HOME)/.local/share/applications
 APP_DESKTOP_FILE := $(APPS_DIR)/salat-desktop-widget.desktop
 BUNDLE         := dist/salat-widget.pyz
 
-.PHONY: all build install uninstall run stop autostart disable-autostart check test sim-adhan sim-iqama sim-jumaa help
+.PHONY: all build install uninstall run stop autostart disable-autostart check test sim-adhan sim-iqama sim-jumaa sim-sky help
 
 all: run
 
@@ -83,6 +83,11 @@ sim-jumaa:
 	@nohup python3 "$(CURDIR)/run.py" --simulate jumaa >/dev/null 2>&1 </dev/null &
 	@echo "✔ Simulating Jumu'ah Friday reminder..."
 
+sim-sky:
+	@pkill -f "salat-desktop-widget/[r]un.py" 2>/dev/null || true
+	@nohup python3 "$(CURDIR)/run.py" --simulate sky >/dev/null 2>&1 </dev/null &
+	@echo "✔ Simulating 24h sky day/night animation..."
+
 help:
 	@echo "Available commands:"
 	@echo "  make build             - Build single-file bytecode-only dist/salat-widget.pyz"
@@ -94,3 +99,4 @@ help:
 	@echo "  make sim-adhan         - Live test: Adhan -> Red Iqama mode"
 	@echo "  make sim-iqama         - Live test: Red Iqama countdown"
 	@echo "  make sim-jumaa         - Live test: Friday Jumu'ah reminder"
+	@echo "  make sim-sky           - Live test: 24h animated day/night sky cycle"

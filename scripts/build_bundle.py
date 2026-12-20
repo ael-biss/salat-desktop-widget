@@ -44,7 +44,14 @@ def build() -> None:
         )
 
         # Copy only runtime assets (exclude README screenshots)
-        runtime_assets = ('mosque.svg', 'mosque_red.svg', 'adan.mp3')
+        runtime_assets = (
+            'mosque.svg',
+            'mosque_red.svg',
+            'pin_icon.svg',
+            'reload_icon.svg',
+            'settings-general.svg',
+            'adan.mp3',
+        )
         out_assets = os.path.join(stage_dir, 'assets')
         os.makedirs(out_assets, exist_ok=True)
         for asset_name in runtime_assets:

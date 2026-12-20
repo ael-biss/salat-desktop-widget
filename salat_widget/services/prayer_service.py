@@ -211,11 +211,12 @@ class PrayerService:
 
         with self._lock:
             days_map: Dict[str, Dict[str, str]] = dict(self._cache.get('days', {}))
+            hijri_month = str(parsed.get('hijri_month', '') or '')
             for day in raw_days:
                 iso = day.get('date')
                 if not iso:
                     continue
-                days_map[iso] = {
+                entry: Dict[str, str] = {
                     'Fajr': day.get('fajr', ''),
                     'Chourouq': day.get('sunrise', ''),
                     'Dhuhr': day.get('dhuhr', ''),
@@ -224,6 +225,11 @@ class PrayerService:
                     'Ishae': day.get('isha', ''),
                     'date': iso,
                 }
+                if day.get('hijri_day') is not None:
+                    entry['hijri_day'] = str(day.get('hijri_day'))
+                if hijri_month:
+                    entry['hijri_month'] = hijri_month
+                days_map[iso] = entry
 
             self._cache['monthly_schedule'] = parsed
             self._cache['days'] = days_map

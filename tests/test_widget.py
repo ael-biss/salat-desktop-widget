@@ -9,7 +9,14 @@ import threading
 import unittest
 from unittest import mock
 
-from salat_widget.constants import DEFAULT_ADHAN_PATH, DEFAULT_ICON_PATH, RED_ICON_PATH
+from salat_widget.constants import (
+    DEFAULT_ADHAN_PATH,
+    DEFAULT_ICON_PATH,
+    PIN_ICON_PATH,
+    RED_ICON_PATH,
+    RELOAD_ICON_PATH,
+    SETTINGS_ICON_PATH,
+)
 from salat_widget.core.calculator import (
     calculate_progress,
     check_jumaa_reminder,
@@ -56,7 +63,149 @@ class TestSalatWidget(unittest.TestCase):
     def test_assets_exist(self):
         self.assertTrue(os.path.exists(DEFAULT_ICON_PATH), 'mosque.svg missing')
         self.assertTrue(os.path.exists(RED_ICON_PATH), 'mosque_red.svg missing')
+        self.assertTrue(os.path.exists(PIN_ICON_PATH), 'pin_icon.svg missing')
+        self.assertTrue(os.path.exists(RELOAD_ICON_PATH), 'reload_icon.svg missing')
+        self.assertTrue(os.path.exists(SETTINGS_ICON_PATH), 'settings-general.svg missing')
         self.assertTrue(os.path.exists(DEFAULT_ADHAN_PATH), 'adan.mp3 missing')
+
+    def test_sky_hero_state_transitions_and_cairo_render(self):
+        from salat_widget.ui.sky_hero import compute_sky_state, render_sky_scene
+
+        day = {
+            'Fajr': '05:53',
+            'Chourouq': '07:25',
+            'Dhuhr': '12:30',
+            'Asr': '15:04',
+            'Maghrib': '17:26',
+            'Ishae': '18:46',
+        }
+
+        midnight = compute_sky_state(datetime.datetime(2026, 12, 20, 0, 0), day)
+        self.assertFalse(midnight.is_day)
+        self.assertGreater(midnight.moon_alpha, 0.9)
+        self.assertEqual(midnight.sun_alpha, 0.0)
+        self.assertGreater(midnight.star_alpha, 0.9)
+        self.assertEqual(midnight.cloud_alpha, 0.0)
+
+        morning = compute_sky_state(datetime.datetime(2026, 12, 20, 9, 0), day)
+        self.assertTrue(morning.is_day)
+        self.assertGreater(morning.sun_alpha, 0.9)
+        self.assertEqual(morning.moon_alpha, 0.0)
+        self.assertLess(morning.star_alpha, 0.05)
+        self.assertGreater(morning.cloud_alpha, 0.5)
+
+        noon = compute_sky_state(datetime.datetime(2026, 12, 20, 12, 25), day)
+        self.assertTrue(noon.is_day)
+        # Sun is higher (smaller y_frac) at midday than early morning
+        self.assertLess(noon.sun_y_frac, morning.sun_y_frac)
+        self.assertGreater(noon.sun_x_frac, morning.sun_x_frac)
+
+        afternoon = compute_sky_state(datetime.datetime(2026, 12, 20, 15, 30), day)
+        self.assertTrue(afternoon.is_day)
+        self.assertGreater(afternoon.sun_x_frac, noon.sun_x_frac)
+        self.assertGreater(afternoon.sun_y_frac, noon.sun_y_frac)
+
+        # Ensure Cairo rendering completes cleanly when pycairo is installed
+        try:
+            import cairo
+        except ImportError:
+            return
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 300, 154)
+        cr = cairo.Context(surface)
+        for state, iqama, rtl in (
+            (midnight, False, False),
+            (noon, False, False),
+            (afternoon, True, True),
+        ):
+            render_sky_scene(cr, 300.0, 154.0, state, anim_time=1.5, is_iqama=iqama, rtl=rtl)
+        self.assertEqual(surface.get_width(), 300)
+
+    def test_tinted_svg_icons_load(self):
+        from salat_widget.i18n import format_hijri_date, format_short_date
+
+        dt = datetime.datetime(2026, 12, 20, 17, 25)
+        self.assertIn('2026', format_short_date(dt, 'en'))
+        self.assertIn('1448', format_hijri_date(dt, 'en'))
+        self.assertIn('1448', format_hijri_date(dt, 'ar'))
+
+        # Verify SVG asset files contain valid SVG roots
+        for path in (PIN_ICON_PATH, RELOAD_ICON_PATH, SETTINGS_ICON_PATH):
+            with open(path, 'r', encoding='utf-8') as f:
+                self.assertIn('<svg', f.read())
+
+        try:
+            from salat_widget.ui.styles import (
+                load_calendar_icon,
+                load_clock_icon,
+                load_location_pin_icon,
+                load_mosque_glyph_icon,
+                load_prayer_icon,
+                load_sunrise_badge_icon,
+                load_sunset_badge_icon,
+                load_tinted_svg_icon,
+            )
+        except (ImportError, ValueError):
+            return
+
+        pin_pb = load_tinted_svg_icon(PIN_ICON_PATH, 16, stroke_color='#34d399')
+        reload_pb = load_tinted_svg_icon(RELOAD_ICON_PATH, 16, stroke_color='#c9d6ea')
+        settings_pb = load_tinted_svg_icon(SETTINGS_ICON_PATH, 16, stroke_color='#c9d6ea', stroke_width=3.2)
+        cal_pb = load_calendar_icon(14)
+        for pb in (
+            pin_pb,
+            reload_pb,
+            settings_pb,
+            cal_pb,
+            load_location_pin_icon(),
+            load_clock_icon(),
+            load_mosque_glyph_icon(),
+            load_sunrise_badge_icon(),
+            load_sunset_badge_icon(),
+        ):
+            self.assertIsNotNone(pb)
+            self.assertGreater(pb.get_width(), 0)
+
+        for key in ('Fajr', 'Chourouq', 'Dhuhr', 'Asr', 'Maghrib', 'Ishae'):
+            pb = load_prayer_icon(key)
+            self.assertIsNotNone(pb, f'missing prayer icon for {key}')
+
+    def test_dynamic_island_inline_settings_navigation(self):
+        if not os.environ.get('DISPLAY') and not os.environ.get('WAYLAND_DISPLAY'):
+            self.skipTest('No display server available for GTK widget test')
+        try:
+            from salat_widget.services.config_service import ConfigService
+            from salat_widget.ui.popup_window import PopupWindow
+        except (ImportError, ValueError):
+            self.skipTest('PyGObject / GTK3 not installed')
+
+        cfg = ConfigService()
+        popup = PopupWindow(
+            config_service=cfg,
+            on_open_schedule=lambda: None,
+            on_refresh=lambda: None,
+        )
+        try:
+            self.assertFalse(popup.is_settings_open)
+            self.assertEqual(popup.page_stack.get_visible_child_name(), 'schedule')
+
+            # Morph to inline settings inside the same window
+            popup.show_settings(animate=False)
+            self.assertTrue(popup.is_settings_open)
+            self.assertEqual(popup.page_stack.get_visible_child_name(), 'settings')
+            self.assertEqual(popup._current_width, PopupWindow.SETTINGS_WIDTH)
+
+            # Switch across all 4 settings tabs
+            for tab in ('general', 'iqama', 'alerts', 'about'):
+                popup.settings_panel._select_tab(tab, animate=False)
+                self.assertEqual(popup.settings_panel.tab_stack.get_visible_child_name(), tab)
+
+            # Morph back to schedule
+            popup.settings_panel.cancel_and_close()
+            self.assertFalse(popup.is_settings_open)
+            self.assertEqual(popup.page_stack.get_visible_child_name(), 'schedule')
+            self.assertEqual(popup._current_width, PopupWindow.SCHEDULE_WIDTH)
+        finally:
+            popup.destroy()
 
     def test_red_icon_contains_red_palette(self):
         with open(RED_ICON_PATH, 'r', encoding='utf-8') as f:
