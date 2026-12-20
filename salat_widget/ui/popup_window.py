@@ -41,6 +41,7 @@ from salat_widget.ui.styles import (
     load_sunrise_badge_icon,
     load_sunset_badge_icon,
     load_tinted_svg_icon,
+    load_update_icon,
 )
 
 
@@ -61,6 +62,7 @@ class PopupWindow(Gtk.Window):
         on_reload: Optional[Callable[[], None]] = None,
         on_quit: Optional[Callable[[], None]] = None,
         on_update_required: Optional[Callable[[str, str, str], None]] = None,
+        on_open_update: Optional[Callable[[str, str, str], None]] = None,
         on_open_settings: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
@@ -72,6 +74,7 @@ class PopupWindow(Gtk.Window):
         self.on_refresh = on_refresh
         self.on_reload = on_reload
         self.on_quit = on_quit
+        self.on_open_update = on_open_update or on_update_required
 
         self._opened_at: float = 0.0
         self._last_day_data: Optional[Dict[str, str]] = None
@@ -81,6 +84,9 @@ class PopupWindow(Gtk.Window):
         self._current_width: int = self.SCHEDULE_WIDTH
         self._morph_source_id: Optional[int] = None
         self._open_anim_source_id: Optional[int] = None
+        self._available_update_ver: Optional[str] = None
+        self._available_update_url: Optional[str] = None
+        self._available_update_notes: str = ''
 
         self.get_style_context().add_class('salat-transparent')
         self.set_decorated(False)
@@ -189,6 +195,20 @@ class PopupWindow(Gtk.Window):
         date_group.pack_start(date_col, False, False, 0)
         header.pack_start(date_group, False, False, 0)
 
+        header_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        header_btns.set_valign(Gtk.Align.CENTER)
+
+        self._update_pb = load_update_icon(16, color='#fbbf24')
+        self.update_icon_btn = Gtk.Button()
+        self.update_icon_btn.get_style_context().add_class('salat-update-icon-btn')
+        self.update_icon_btn.set_valign(Gtk.Align.CENTER)
+        self.update_icon_btn.set_no_show_all(True)
+        if self._update_pb:
+            self.update_icon_btn.set_image(Gtk.Image.new_from_pixbuf(self._update_pb))
+            self.update_icon_btn.set_always_show_image(True)
+        self.update_icon_btn.connect('clicked', self._on_update_icon_clicked)
+        header_btns.pack_start(self.update_icon_btn, False, False, 0)
+
         self._settings_pb = load_tinted_svg_icon(
             SETTINGS_ICON_PATH, 16, stroke_color='#c9d6ea', stroke_width=3.2
         )
@@ -199,7 +219,8 @@ class PopupWindow(Gtk.Window):
             self.settings_btn.set_image(Gtk.Image.new_from_pixbuf(self._settings_pb))
             self.settings_btn.set_always_show_image(True)
         self.settings_btn.connect('clicked', self._on_settings_clicked)
-        header.pack_end(self.settings_btn, False, False, 0)
+        header_btns.pack_start(self.settings_btn, False, False, 0)
+        header.pack_end(header_btns, False, False, 0)
 
         card.pack_start(header, False, False, 0)
 
@@ -506,6 +527,10 @@ class PopupWindow(Gtk.Window):
         self.sunset_lbl.set_text(prayer_name('Maghrib', lang=lang))
         self.refresh_btn.set_tooltip_text(tr(lang, 'refresh_schedule'))
         self.settings_btn.set_tooltip_text(tr(lang, 'settings'))
+        if self._available_update_ver:
+            self.update_icon_btn.set_tooltip_text(
+                tr(lang, 'update_icon_tooltip', version=self._available_update_ver)
+            )
         self._update_pin_button()
         if not self.hero_badge.get_text():
             self.hero_badge.set_text(tr(lang, 'next_prayer_label'))
@@ -544,6 +569,33 @@ class PopupWindow(Gtk.Window):
                 self.hide_popup()
             return True
         return False
+
+    def set_available_update(
+        self,
+        version: Optional[str],
+        download_url: Optional[str],
+        notes: str = '',
+    ) -> None:
+        """Show or hide the glowing Update icon button in the main home header."""
+        self._available_update_ver = version
+        self._available_update_url = download_url
+        self._available_update_notes = notes or ''
+        if version and download_url:
+            self.update_icon_btn.set_tooltip_text(
+                tr(self._lang(), 'update_icon_tooltip', version=version)
+            )
+            self.update_icon_btn.show()
+        else:
+            self.update_icon_btn.hide()
+
+    def _on_update_icon_clicked(self, _btn: Gtk.Button) -> None:
+        if self._available_update_ver and self._available_update_url and self.on_open_update:
+            self.hide_popup()
+            self.on_open_update(
+                self._available_update_ver,
+                self._available_update_url,
+                self._available_update_notes,
+            )
 
     def _on_settings_clicked(self, _btn: Gtk.Button) -> None:
         self._opened_at = time.monotonic()

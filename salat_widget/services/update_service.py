@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import sys
 import threading
 import urllib.request
@@ -20,6 +21,24 @@ from salat_widget.constants import (
 def forced_updates_enabled() -> bool:
     """Return True unless explicitly disabled via SALAT_DISABLE_FORCED_UPDATE."""
     return os.environ.get('SALAT_DISABLE_FORCED_UPDATE', '').strip().lower() not in ('1', 'true', 'yes')
+
+
+def parse_github_repo(manifest_url: str) -> Optional[Tuple[str, str]]:
+    """Extract (owner, repo) from a GitHub API or web releases URL."""
+    url = (manifest_url or '').strip()
+    m = re.match(r'^https?://api\.github\.com/repos/([^/]+)/([^/]+)/releases/latest/?$', url)
+    if m:
+        return (m.group(1), m.group(2))
+    m = re.match(r'^https?://github\.com/([^/]+)/([^/]+)/releases/latest/?$', url)
+    if m:
+        return (m.group(1), m.group(2))
+    return None
+
+
+def parse_github_tag_from_url(final_url: str) -> Optional[str]:
+    """Extract tag name from redirected GitHub release URL (/releases/tag/<tag>)."""
+    m = re.search(r'/releases/tag/([^/?#]+)', final_url or '')
+    return m.group(1) if m else None
 
 
 def parse_manifest(data: object) -> Tuple[Optional[str], Optional[str], str]:
@@ -189,17 +208,48 @@ class UpdateService:
         else:
             os.execv(sys.executable, [sys.executable] + sys.argv)
 
-    def _fetch_manifest(self) -> Tuple[Optional[str], Optional[str]]:
+    def _fetch_via_github_web(self, owner: str, repo: str) -> Tuple[Optional[str], Optional[str]]:
+        """Resolve latest release tag via github.com/releases/latest redirect (no API rate limit)."""
+        latest_url = f'https://github.com/{owner}/{repo}/releases/latest'
         req = urllib.request.Request(
-            self.manifest_url,
-            headers={
-                'User-Agent': f'SalatDesktopWidget/{__version__}',
-                'Accept': 'application/vnd.github+json, application/json',
-            },
+            latest_url,
+            headers={'User-Agent': f'SalatDesktopWidget/{__version__}'},
+            method='HEAD',
         )
         with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode('utf-8'))
+            final_url = resp.geturl()
+        tag = parse_github_tag_from_url(final_url)
+        if not tag:
+            return (None, None)
+        download_url = f'https://github.com/{owner}/{repo}/releases/download/{tag}/salat-widget.pyz'
+        self.last_release_notes = ''
+        return (tag, download_url)
 
-        version, download_url, notes = parse_manifest(data)
-        self.last_release_notes = notes
-        return (version, download_url)
+    def _fetch_manifest(self) -> Tuple[Optional[str], Optional[str]]:
+        gh_repo = parse_github_repo(self.manifest_url)
+        api_err: Optional[Exception] = None
+        try:
+            req = urllib.request.Request(
+                self.manifest_url,
+                headers={
+                    'User-Agent': f'SalatDesktopWidget/{__version__}',
+                    'Accept': 'application/vnd.github+json, application/json',
+                },
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode('utf-8'))
+
+            version, download_url, notes = parse_manifest(data)
+            if version and download_url:
+                self.last_release_notes = notes
+                return (version, download_url)
+        except Exception as exc:
+            api_err = exc
+
+        if gh_repo is not None:
+            owner, repo = gh_repo
+            return self._fetch_via_github_web(owner, repo)
+
+        if api_err is not None:
+            raise api_err
+        return (None, None)

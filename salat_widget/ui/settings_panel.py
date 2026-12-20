@@ -5,7 +5,7 @@ from typing import Callable, Dict, List, Optional
 
 import gi
 gi.require_version('Gtk', '3.0')
-from gi.repository import GLib, Gtk
+from gi.repository import Gio, GLib, Gtk
 
 from salat_widget import __version__
 from salat_widget.constants import DEFAULT_IQAMA_DELAYS, PRAYER_ORDER, RELOAD_ICON_PATH
@@ -13,7 +13,14 @@ from salat_widget.i18n import is_rtl, normalize_lang, prayer_name, tr
 from salat_widget.services.audio_service import AudioService
 from salat_widget.services.config_service import ConfigService
 from salat_widget.services.update_service import UpdateService, forced_updates_enabled
-from salat_widget.ui.styles import apply_rtl_layout, load_mosque_icon, load_tinted_svg_icon
+from salat_widget.ui.styles import (
+    apply_rtl_layout,
+    load_external_link_icon,
+    load_mosque_icon,
+    load_tinted_svg_icon,
+)
+
+REPO_GITHUB_URL = 'https://github.com/ael-biss/salat-desktop-widget'
 
 
 class SettingsPanel(Gtk.Box):
@@ -419,6 +426,7 @@ class SettingsPanel(Gtk.Box):
 
         upd_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
         self.update_status_lbl = Gtk.Label(xalign=0)
+        self.update_status_lbl.set_ellipsize(3)
         self.update_status_lbl.get_style_context().add_class('salat-field-label')
         self.update_btn = Gtk.Button()
         self.update_btn.get_style_context().add_class('salat-pill-btn')
@@ -426,6 +434,53 @@ class SettingsPanel(Gtk.Box):
         upd_row.pack_start(self.update_status_lbl, True, True, 0)
         upd_row.pack_end(self.update_btn, False, False, 0)
         upd_card.pack_start(upd_row, False, False, 0)
+
+        # Creator card
+        creator_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        creator_card.get_style_context().add_class('salat-island-card')
+
+        self.creator_sec_title = Gtk.Label(xalign=0)
+        self.creator_sec_title.get_style_context().add_class('salat-island-sec-title')
+        creator_card.pack_start(self.creator_sec_title, False, False, 0)
+
+        creator_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        avatar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        avatar.get_style_context().add_class('salat-creator-avatar')
+        avatar.set_valign(Gtk.Align.CENTER)
+        init_lbl = Gtk.Label(label='AB')
+        init_lbl.get_style_context().add_class('salat-creator-initials')
+        avatar.pack_start(init_lbl, True, True, 0)
+        creator_row.pack_start(avatar, False, False, 0)
+
+        creator_info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        creator_info.set_valign(Gtk.Align.CENTER)
+        name_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        name_lbl = Gtk.Label(label='Abderrahman', xalign=0)
+        name_lbl.get_style_context().add_class('salat-field-label')
+        self.creator_badge_lbl = Gtk.Label(xalign=0)
+        self.creator_badge_lbl.get_style_context().add_class('salat-creator-badge')
+        name_row.pack_start(name_lbl, False, False, 0)
+        name_row.pack_start(self.creator_badge_lbl, False, False, 0)
+        handle_lbl = Gtk.Label(label='@ael-biss · salat-desktop-widget', xalign=0)
+        handle_lbl.set_direction(Gtk.TextDirection.LTR)
+        handle_lbl.get_style_context().add_class('salat-hint')
+        creator_info.pack_start(name_row, False, False, 0)
+        creator_info.pack_start(handle_lbl, False, False, 0)
+        creator_row.pack_start(creator_info, True, True, 0)
+
+        self.github_btn = Gtk.Button()
+        self.github_btn.get_style_context().add_class('salat-pill-btn')
+        self.github_btn.set_valign(Gtk.Align.CENTER)
+        gh_inner = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
+        ext_pb = load_external_link_icon(12, color='#c9d6ea')
+        if ext_pb:
+            gh_inner.pack_start(Gtk.Image.new_from_pixbuf(ext_pb), False, False, 0)
+        self.github_lbl = Gtk.Label(label='GitHub')
+        gh_inner.pack_start(self.github_lbl, False, False, 0)
+        self.github_btn.add(gh_inner)
+        self.github_btn.connect('clicked', self._on_open_github)
+        creator_row.pack_end(self.github_btn, False, False, 0)
+        creator_card.pack_start(creator_row, False, False, 0)
 
         # App controls card
         ctrl_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -449,7 +504,7 @@ class SettingsPanel(Gtk.Box):
         ctrl_row.pack_start(self.quit_app_btn, True, True, 0)
         ctrl_card.pack_start(ctrl_row, False, False, 0)
 
-        return self._wrap_tab_page(upd_card, ctrl_card)
+        return self._wrap_tab_page(upd_card, creator_card, ctrl_card)
 
     def _on_tab_clicked(self, _btn: Gtk.Button, key: str) -> None:
         self._select_tab(key, animate=True)
@@ -585,6 +640,9 @@ class SettingsPanel(Gtk.Box):
         self.lock_cmd_lbl.set_text(tr(norm, 'lock_command'))
 
         self.upd_sec_title.set_text(tr(norm, 'sec_updates'))
+        self.creator_sec_title.set_text(tr(norm, 'sec_creator'))
+        self.creator_badge_lbl.set_text(tr(norm, 'creator_badge'))
+        self.github_lbl.set_text(tr(norm, 'github'))
         self.ctrl_sec_title.set_text(tr(norm, 'sec_app_controls'))
         self.reload_app_btn.set_label(tr(norm, 'reload_app'))
         self.quit_app_btn.set_label(tr(norm, 'quit_app'))
@@ -677,6 +735,8 @@ class SettingsPanel(Gtk.Box):
         if error:
             self.update_status_lbl.set_text(f'v{__version__} • {error}')
         elif version and url:
+            if hasattr(self.parent_window, 'set_available_update'):
+                self.parent_window.set_available_update(version, url, self.update_service.last_release_notes)
             if self.on_update_required and forced_updates_enabled():
                 self.parent_window.hide()
                 self.on_update_required(version, url, self.update_service.last_release_notes)
@@ -699,6 +759,12 @@ class SettingsPanel(Gtk.Box):
             self.update_btn.set_sensitive(True)
             self.update_status_lbl.set_text(tr(lang, 'update_failed', msg=msg))
         return False
+
+    def _on_open_github(self, _btn: Gtk.Button) -> None:
+        try:
+            Gio.AppInfo.launch_default_for_uri(REPO_GITHUB_URL, None)
+        except Exception:
+            pass
 
     def _on_reload_clicked(self, _btn: Gtk.Button) -> None:
         self.audio_service.stop()

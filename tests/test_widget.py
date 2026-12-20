@@ -34,8 +34,11 @@ from salat_widget.services.desktop_entry import (
 from salat_widget.services.prayer_service import PrayerService, SyncTracker, parse_day_data_date
 from salat_widget.services.update_service import (
     UpdateCheckTracker,
+    UpdateService,
     forced_updates_enabled,
     is_newer_version,
+    parse_github_repo,
+    parse_github_tag_from_url,
     parse_manifest,
     parse_semver,
 )
@@ -198,6 +201,13 @@ class TestSalatWidget(unittest.TestCase):
             for tab in ('general', 'iqama', 'alerts', 'about'):
                 popup.settings_panel._select_tab(tab, animate=False)
                 self.assertEqual(popup.settings_panel.tab_stack.get_visible_child_name(), tab)
+
+            # Main home update icon is hidden by default and revealed when an update exists
+            self.assertFalse(popup.update_icon_btn.get_visible())
+            popup.set_available_update('v9.9.9', 'https://example.invalid/salat-widget.pyz', 'Notes')
+            self.assertTrue(popup.update_icon_btn.get_visible())
+            popup.set_available_update(None, None)
+            self.assertFalse(popup.update_icon_btn.get_visible())
 
             # Morph back to schedule
             popup.settings_panel.cancel_and_close()
@@ -520,6 +530,44 @@ class TestSalatWidget(unittest.TestCase):
 
         self.assertEqual(parse_manifest({'tag_name': 'v1.0.0', 'assets': []}), (None, None, ''))
         self.assertEqual(parse_manifest('invalid'), (None, None, ''))
+
+    def test_update_service_falls_back_to_github_web_on_rate_limit(self):
+        self.assertEqual(
+            parse_github_repo('https://api.github.com/repos/ael-biss/salat-desktop-widget/releases/latest'),
+            ('ael-biss', 'salat-desktop-widget'),
+        )
+        self.assertEqual(
+            parse_github_tag_from_url('https://github.com/ael-biss/salat-desktop-widget/releases/tag/v1.1.0'),
+            'v1.1.0',
+        )
+
+        class _FakeRedirectResp:
+            def geturl(self):
+                return 'https://github.com/ael-biss/salat-desktop-widget/releases/tag/v1.1.0'
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+        calls = []
+
+        def fake_urlopen(req, timeout=10):
+            calls.append(req.full_url)
+            if 'api.github.com' in req.full_url:
+                raise RuntimeError('HTTP Error 403: rate limit exceeded')
+            return _FakeRedirectResp()
+
+        svc = UpdateService('https://api.github.com/repos/ael-biss/salat-desktop-widget/releases/latest')
+        with mock.patch('urllib.request.urlopen', side_effect=fake_urlopen):
+            ver, url = svc._fetch_manifest()
+        self.assertEqual(ver, 'v1.1.0')
+        self.assertEqual(
+            url,
+            'https://github.com/ael-biss/salat-desktop-widget/releases/download/v1.1.0/salat-widget.pyz',
+        )
+        self.assertEqual(len(calls), 2)
 
     def test_update_check_tracker_forced_and_intervals(self):
         tracker = UpdateCheckTracker(check_interval=14400.0, retry_interval=900.0)

@@ -174,6 +174,7 @@ class PillWindow(Gtk.Window):
             on_reload=self.reload_app,
             on_quit=self.quit_app,
             on_update_required=self._activate_forced_update,
+            on_open_update=self._open_update_window,
         )
 
         self.connect('size-allocate', self._on_size_allocate)
@@ -256,7 +257,7 @@ class PillWindow(Gtk.Window):
         self.update_service.restart_installed()
 
     def _trigger_update_check(self) -> None:
-        if not self.update_service.is_configured or not forced_updates_enabled():
+        if not self.update_service.is_configured:
             return
         if not self._update_tracker.begin_check():
             return
@@ -292,8 +293,19 @@ class PillWindow(Gtk.Window):
             notes=notes,
         )
         if activated and remote_version and download_url:
-            self._activate_forced_update(remote_version, download_url, notes)
+            self.popup_win.set_available_update(remote_version, download_url, notes)
+            if forced_updates_enabled():
+                self._activate_forced_update(remote_version, download_url, notes)
         return False
+
+    def _open_update_window(
+        self,
+        remote_version: str,
+        download_url: str,
+        notes: str = '',
+    ) -> None:
+        self.popup_win.set_available_update(remote_version, download_url, notes)
+        self.update_win.show_forced_update(remote_version, download_url, notes)
 
     def _activate_forced_update(
         self,
@@ -304,6 +316,7 @@ class PillWindow(Gtk.Window):
         self._update_tracker.required_version = remote_version
         self._update_tracker.required_url = download_url
         self._update_tracker.required_notes = notes
+        self.popup_win.set_available_update(remote_version, download_url, notes)
         self.audio_service.stop()
         self.popup_win.hide_popup()
         self.schedule_win.hide()
@@ -472,7 +485,7 @@ class PillWindow(Gtk.Window):
             return
         if not self._hit_test_top_bar(lx, ly):
             return
-        if self._update_tracker.update_required:
+        if self._update_tracker.update_required and forced_updates_enabled():
             self.update_win.present_forced()
             return
         if button == 2 and self.config_service.config.position_locked:
@@ -550,7 +563,7 @@ class PillWindow(Gtk.Window):
     # --- Floating Mode GTK Pointer Handlers ---
 
     def _on_button_press(self, _widget, event) -> bool:
-        if self._update_tracker.update_required:
+        if self._update_tracker.update_required and forced_updates_enabled():
             self.update_win.present_forced()
             return True
         if event.button == 1:
@@ -703,14 +716,13 @@ class PillWindow(Gtk.Window):
                     if (ptr[2] & expected_mask) == 0:
                         self._finish_raw_drag(self._raw_drag_button)
 
-        if self._update_tracker.update_required:
+        if self._update_tracker.update_required and forced_updates_enabled():
             self._apply_forced_update_pill()
             return True
 
         if (
             not self.simulate
             and self.update_service.is_configured
-            and forced_updates_enabled()
             and self._update_tracker.should_check(time.monotonic())
         ):
             self._trigger_update_check()

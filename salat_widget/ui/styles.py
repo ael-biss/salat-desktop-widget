@@ -116,6 +116,21 @@ _SUNSET_BADGE_SVG = (
     '</svg>'
 )
 
+_UPDATE_AVAILABLE_SVG = (
+    '<svg width="18" height="18" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<path d="M10 3.2V11.8M10 11.8L6.6 8.4M10 11.8L13.4 8.4" stroke="{color}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>'
+    '<path d="M4.2 13.6V14.6C4.2 15.4 4.9 16.0 5.7 16.0H14.3C15.1 16.0 15.8 15.4 15.8 14.6V13.6" stroke="{color}" stroke-width="1.65" stroke-linecap="round"/>'
+    '<circle cx="15.8" cy="4.2" r="2.3" fill="#22c55e" stroke="#090b0f" stroke-width="1.0"/>'
+    '</svg>'
+)
+
+_EXTERNAL_LINK_SVG = (
+    '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<path d="M6.5 3.2H3.6C2.8 3.2 2.2 3.8 2.2 4.6V12.4C2.2 13.2 2.8 13.8 3.6 13.8H11.4C12.2 13.8 12.8 13.2 12.8 12.4V9.5" stroke="{color}" stroke-width="1.4" stroke-linecap="round"/>'
+    '<path d="M9.5 2.2H13.8V6.5M13.6 2.4L7.8 8.2" stroke="{color}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
+    '</svg>'
+)
+
 APP_CSS = b"""
 * {
     font-family: "Ubuntu", "Noto Sans Arabic", "Inter", "Cantarell", "DejaVu Sans", sans-serif;
@@ -575,6 +590,48 @@ window.salat-settings-window {
 .salat-icon-btn-pinned:hover {
     background-color: #143628;
     border-color: rgba(52, 211, 153, 0.80);
+}
+
+/* Main Home Update Available Icon Button */
+.salat-update-icon-btn {
+    background-image: none;
+    background-color: #241d0c;
+    border: 1px solid rgba(251, 191, 36, 0.62);
+    border-radius: 999px;
+    padding: 5px;
+    min-width: 28px;
+    min-height: 28px;
+    box-shadow: none;
+}
+
+.salat-update-icon-btn:hover {
+    background-color: #332810;
+    border-color: #fbbf24;
+}
+
+/* Creator Card inside About Tab */
+.salat-creator-avatar {
+    background-color: #102a20;
+    border: 1px solid rgba(52, 211, 153, 0.42);
+    border-radius: 999px;
+    min-width: 36px;
+    min-height: 36px;
+}
+
+.salat-creator-initials {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #34d399;
+}
+
+.salat-creator-badge {
+    background-color: rgba(16, 185, 129, 0.16);
+    border: 1px solid rgba(52, 211, 153, 0.35);
+    border-radius: 999px;
+    padding: 1px 8px;
+    font-size: 10px;
+    font-weight: 700;
+    color: #34d399;
 }
 
 /* Close Button */
@@ -1112,6 +1169,14 @@ def load_sunrise_badge_icon(size: int = 16, color: str = '#eab85c') -> Optional[
 
 def load_sunset_badge_icon(size: int = 16, color: str = '#eab85c') -> Optional[GdkPixbuf.Pixbuf]:
     return load_svg_from_string(_SUNSET_BADGE_SVG.format(color=color), size)
+
+
+def load_update_icon(size: int = 16, color: str = '#fbbf24') -> Optional[GdkPixbuf.Pixbuf]:
+    return load_svg_from_string(_UPDATE_AVAILABLE_SVG.format(color=color), size)
+
+
+def load_external_link_icon(size: int = 12, color: str = '#c9d6ea') -> Optional[GdkPixbuf.Pixbuf]:
+    return load_svg_from_string(_EXTERNAL_LINK_SVG.format(color=color), size)
 
 
 def load_prayer_icon(
