@@ -21,6 +21,7 @@ INSTALL_BIN_PATH = os.path.expanduser('~/.local/bin/salat-widget')
 CONFIG_DIR = os.path.expanduser('~/.config/salat-widget')
 CONFIG_FILE = os.path.join(CONFIG_DIR, 'config.json')
 CACHE_FILE = os.path.join(CONFIG_DIR, 'cache.json')
+ADKAR_STATE_FILE = os.path.join(CONFIG_DIR, 'adkar_state.json')
 DESKTOP_APPS_DIR = os.path.expanduser('~/.local/share/applications')
 DESKTOP_APP_FILE = os.path.join(DESKTOP_APPS_DIR, 'salat-desktop-widget.desktop')
 
@@ -54,6 +55,7 @@ PIN_ICON_PATH = os.path.join(ASSETS_DIR, 'pin_icon.svg')
 RELOAD_ICON_PATH = os.path.join(ASSETS_DIR, 'reload_icon.svg')
 SETTINGS_ICON_PATH = os.path.join(ASSETS_DIR, 'settings-general.svg')
 DEFAULT_ADHAN_PATH = os.path.join(ASSETS_DIR, 'adan.mp3')
+ARABIC_FONT_PATH = os.path.join(ASSETS_DIR, 'Amiri-Regular.ttf')
 
 PRAYER_ORDER = ('Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Ishae')
 DISPLAY_ORDER = ('Fajr', 'Chourouq', 'Dhuhr', 'Asr', 'Maghrib', 'Ishae')
@@ -76,6 +78,8 @@ DEFAULT_IQAMA_DELAYS = {
 }
 
 DEFAULT_FRIDAY_REMINDER_MINUTES = 60
+DEFAULT_MORNING_ADKAR_OFFSET = 30
+DEFAULT_EVENING_ADKAR_OFFSET = 30
 CACHE_TTL_SECONDS = 12 * 3600  # 12 hours
 UPDATE_CHECK_INTERVAL_SECONDS = 4 * 3600  # 4 hours
 UPDATE_RETRY_INTERVAL_SECONDS = 15 * 60  # 15 minutes

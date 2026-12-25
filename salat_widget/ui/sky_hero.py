@@ -16,9 +16,11 @@ except ImportError:  # pragma: no cover - headless CI without pycairo
 try:
     import gi
     gi.require_version('Gtk', '3.0')
-    from gi.repository import GLib, Gtk
+    gi.require_version('Gdk', '3.0')
+    from gi.repository import Gdk, GLib, Gtk
 except (ImportError, ValueError):  # pragma: no cover - headless CI without PyGObject
     gi = None
+    Gdk = None
     GLib = None
     Gtk = None
 
@@ -801,6 +803,9 @@ def render_sky_scene(
     rtl: bool = False,
     corner_radius: float = 17.0,
     bottom_radius: float = 0.0,
+    hover_x: float = 0.5,
+    hover_y: float = 0.5,
+    hover_alpha: float = 0.0,
 ) -> None:
     """Render the complete animated Moroccan waterfront sky onto any Cairo context."""
     if width <= 2 or height <= 2:
@@ -879,6 +884,28 @@ def render_sky_scene(
         cr.rectangle(0.0, 0.0, width, height)
         cr.fill()
 
+    # 10. Interactive 3D Neo-Glass cursor spotlight & top specular rim bevel
+    if hover_alpha > 0.01:
+        sx = max(0.0, min(1.0, hover_x)) * width
+        sy = max(0.0, min(1.0, hover_y)) * height
+        spot = cairo.RadialGradient(sx, sy, 4.0, sx, sy, width * 0.55)
+        if is_iqama:
+            spot.add_color_stop_rgba(0.0, 0.98, 0.55, 0.55, 0.14 * hover_alpha)
+        else:
+            spot.add_color_stop_rgba(0.0, 0.34, 0.88, 0.68, 0.13 * hover_alpha)
+        spot.add_color_stop_rgba(0.6, 1.0, 1.0, 1.0, 0.03 * hover_alpha)
+        spot.add_color_stop_rgba(1.0, 0.0, 0.0, 0.0, 0.0)
+        cr.set_source(spot)
+        cr.rectangle(0.0, 0.0, width, height)
+        cr.fill()
+
+    rim = cairo.LinearGradient(0.0, 0.0, 0.0, 16.0)
+    rim.add_color_stop_rgba(0.0, 1.0, 1.0, 1.0, 0.16)
+    rim.add_color_stop_rgba(1.0, 1.0, 1.0, 1.0, 0.0)
+    cr.set_source(rim)
+    cr.rectangle(0.0, 0.0, width, 16.0)
+    cr.fill()
+
     cr.restore()
 
 
@@ -892,18 +919,53 @@ class SkyHeroCanvas(_DrawingAreaBase):
         super().__init__()
         self.set_size_request(-1, height)
         self.set_hexpand(True)
+        if Gdk is not None:
+            self.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
         self._now: datetime.datetime = datetime.datetime.now()
         self._day_data: Optional[Dict[str, str]] = None
         self._is_iqama: bool = False
         self._rtl: bool = False
+        self._animations_enabled: bool = True
+        self._hover_x: float = 0.5
+        self._hover_y: float = 0.5
+        self._hover_alpha: float = 0.0
         self._state: SkyState = compute_sky_state(self._now, self._day_data)
         self._start_mono: float = time.monotonic()
         self._anim_source_id: Optional[int] = None
 
         self.connect('draw', self._on_draw)
+        self.connect('motion-notify-event', self._on_motion)
+        self.connect('leave-notify-event', self._on_leave)
         self.connect('map', self._on_map)
         self.connect('unmap', self._on_unmap)
         self.connect('destroy', self._on_unmap)
+
+    def set_animations_enabled(self, enabled: bool) -> None:
+        self._animations_enabled = bool(enabled)
+        if not self._animations_enabled:
+            self._hover_alpha = 0.0
+            if self._anim_source_id is not None:
+                GLib.source_remove(self._anim_source_id)
+                self._anim_source_id = None
+            self.queue_draw()
+        elif self.get_mapped() and self._anim_source_id is None:
+            self._anim_source_id = GLib.timeout_add(33, self._on_anim_tick)
+
+    def _on_motion(self, _widget, event) -> bool:
+        if not self._animations_enabled:
+            return False
+        alloc = self.get_allocation()
+        if alloc.width > 0 and alloc.height > 0:
+            self._hover_x = max(0.0, min(1.0, event.x / alloc.width))
+            self._hover_y = max(0.0, min(1.0, event.y / alloc.height))
+            self._hover_alpha = 1.0
+            self.queue_draw()
+        return False
+
+    def _on_leave(self, *_args) -> bool:
+        self._hover_alpha = 0.0
+        self.queue_draw()
+        return False
 
     def update_scene(
         self,
@@ -920,7 +982,7 @@ class SkyHeroCanvas(_DrawingAreaBase):
         self.queue_draw()
 
     def _on_map(self, *_args) -> None:
-        if self._anim_source_id is None:
+        if self._animations_enabled and self._anim_source_id is None:
             self._anim_source_id = GLib.timeout_add(33, self._on_anim_tick)
 
     def _on_unmap(self, *_args) -> None:
@@ -937,7 +999,7 @@ class SkyHeroCanvas(_DrawingAreaBase):
 
     def _on_draw(self, _widget: Gtk.Widget, cr: cairo.Context) -> bool:
         alloc = self.get_allocation()
-        anim_time = time.monotonic() - self._start_mono
+        anim_time = (time.monotonic() - self._start_mono) if self._animations_enabled else 0.0
         render_sky_scene(
             cr=cr,
             width=float(alloc.width),
@@ -948,5 +1010,8 @@ class SkyHeroCanvas(_DrawingAreaBase):
             rtl=self._rtl,
             corner_radius=17.0,
             bottom_radius=0.0,
+            hover_x=self._hover_x,
+            hover_y=self._hover_y,
+            hover_alpha=self._hover_alpha,
         )
         return False

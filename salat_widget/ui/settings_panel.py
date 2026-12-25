@@ -257,6 +257,14 @@ class SettingsPanel(Gtk.Box):
         pin_row.pack_end(self.pin_switch, False, False, 0)
         topbar_card.pack_start(pin_row, False, False, 0)
 
+        anim_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.anim_lbl = Gtk.Label(xalign=0)
+        self.anim_lbl.get_style_context().add_class('salat-field-label')
+        self.anim_switch = Gtk.Switch()
+        anim_row.pack_start(self.anim_lbl, True, True, 0)
+        anim_row.pack_end(self.anim_switch, False, False, 0)
+        topbar_card.pack_start(anim_row, False, False, 0)
+
         self.preset_track = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=2)
         self.preset_track.get_style_context().add_class('salat-seg-track')
         self.preset_track.set_homogeneous(True)
@@ -414,7 +422,62 @@ class SettingsPanel(Gtk.Box):
         self.lock_entry.set_placeholder_text('ft_lock')
         lock_card.pack_start(self.lock_entry, False, False, 0)
 
-        return self._wrap_tab_page(audio_card, lock_card)
+        # Adkar reminders card
+        adkar_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        adkar_card.get_style_context().add_class('salat-island-card')
+
+        self.adkar_sec_title = Gtk.Label(xalign=0)
+        self.adkar_sec_title.get_style_context().add_class('salat-island-sec-title')
+        adkar_card.pack_start(self.adkar_sec_title, False, False, 0)
+
+        adkar_toggle_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.adkar_toggle_lbl = Gtk.Label(xalign=0)
+        self.adkar_toggle_lbl.get_style_context().add_class('salat-field-label')
+        self.adkar_reminder_switch = Gtk.Switch()
+        self.adkar_reminder_switch.connect(
+            'notify::active',
+            lambda sw, *_: (
+                self.morning_adkar_spin.set_sensitive(sw.get_active()),
+                self.evening_adkar_spin.set_sensitive(sw.get_active()),
+            ),
+        )
+        adkar_toggle_row.pack_start(self.adkar_toggle_lbl, True, True, 0)
+        adkar_toggle_row.pack_end(self.adkar_reminder_switch, False, False, 0)
+        adkar_card.pack_start(adkar_toggle_row, False, False, 0)
+
+        m_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.morning_adkar_lbl = Gtk.Label(xalign=0)
+        self.morning_adkar_lbl.get_style_context().add_class('salat-hint')
+        self.morning_adkar_spin = Gtk.SpinButton(
+            adjustment=Gtk.Adjustment(value=30, lower=0, upper=180, step_increment=5, page_increment=15),
+            numeric=True,
+        )
+        self.morning_adkar_spin.set_width_chars(3)
+        m_unit = Gtk.Label(xalign=0)
+        m_unit.get_style_context().add_class('salat-hint')
+        self._min_unit_labels.append(m_unit)
+        m_row.pack_start(self.morning_adkar_lbl, True, True, 0)
+        m_row.pack_end(m_unit, False, False, 2)
+        m_row.pack_end(self.morning_adkar_spin, False, False, 4)
+        adkar_card.pack_start(m_row, False, False, 0)
+
+        e_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        self.evening_adkar_lbl = Gtk.Label(xalign=0)
+        self.evening_adkar_lbl.get_style_context().add_class('salat-hint')
+        self.evening_adkar_spin = Gtk.SpinButton(
+            adjustment=Gtk.Adjustment(value=30, lower=0, upper=180, step_increment=5, page_increment=15),
+            numeric=True,
+        )
+        self.evening_adkar_spin.set_width_chars(3)
+        e_unit = Gtk.Label(xalign=0)
+        e_unit.get_style_context().add_class('salat-hint')
+        self._min_unit_labels.append(e_unit)
+        e_row.pack_start(self.evening_adkar_lbl, True, True, 0)
+        e_row.pack_end(e_unit, False, False, 2)
+        e_row.pack_end(self.evening_adkar_spin, False, False, 4)
+        adkar_card.pack_start(e_row, False, False, 0)
+
+        return self._wrap_tab_page(audio_card, adkar_card, lock_card)
 
     def _build_about_tab(self) -> Gtk.Widget:
         upd_card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
@@ -558,6 +621,7 @@ class SettingsPanel(Gtk.Box):
         self._draft_language = normalize_lang(cfg.language)
         self.top_bar_switch.set_active(cfg.top_bar_mode)
         self.pin_switch.set_active(cfg.position_locked)
+        self.anim_switch.set_active(cfg.animations_enabled)
         self.preset_track.set_sensitive(cfg.top_bar_mode)
         self._update_preset_buttons(self._active_preset)
         for key, spin in self._spin_buttons.items():
@@ -567,6 +631,11 @@ class SettingsPanel(Gtk.Box):
         self.jumaa_spin.set_value(cfg.friday_reminder_minutes)
         self.jumaa_spin.set_sensitive(cfg.friday_reminder_enabled)
         self.audio_switch.set_active(cfg.audio_enabled)
+        self.adkar_reminder_switch.set_active(cfg.adkar_reminder_enabled)
+        self.morning_adkar_spin.set_value(cfg.morning_adkar_offset_minutes)
+        self.evening_adkar_spin.set_value(cfg.evening_adkar_offset_minutes)
+        self.morning_adkar_spin.set_sensitive(cfg.adkar_reminder_enabled)
+        self.evening_adkar_spin.set_sensitive(cfg.adkar_reminder_enabled)
         self.lock_switch.set_active(cfg.lock_enabled)
         self.lock_entry.set_text(cfg.custom_lock_command or 'ft_lock')
         self._draft_audio_path = cfg.adhan_audio_path or ''
@@ -580,6 +649,8 @@ class SettingsPanel(Gtk.Box):
             self.preset_track,
             self.lock_entry,
             self.jumaa_spin,
+            self.morning_adkar_spin,
+            self.evening_adkar_spin,
             *self._spin_buttons.values(),
         ]
         apply_rtl_layout(self, rtl, ltr_widgets=ltr_keep)
@@ -608,6 +679,7 @@ class SettingsPanel(Gtk.Box):
         self.topbar_sec_title.set_text(tr(norm, 'sec_top_bar'))
         self.topbar_mode_lbl.set_text(tr(norm, 'dock_top_bar'))
         self.pin_pos_lbl.set_text(tr(norm, 'pin_position_toggle'))
+        self.anim_lbl.set_text(tr(norm, 'animations_toggle'))
         self._preset_buttons['left'].set_label(tr(norm, 'preset_left_short'))
         self._preset_buttons['right'].set_label(tr(norm, 'preset_right_short'))
         self._preset_buttons['far_right'].set_label(tr(norm, 'preset_far_right_short'))
@@ -638,6 +710,11 @@ class SettingsPanel(Gtk.Box):
         self.lock_sec_title.set_text(tr(norm, 'sec_lock'))
         self.lock_toggle_lbl.set_text(tr(norm, 'lock_toggle'))
         self.lock_cmd_lbl.set_text(tr(norm, 'lock_command'))
+
+        self.adkar_sec_title.set_text(tr(norm, 'sec_adkar_reminders'))
+        self.adkar_toggle_lbl.set_text(tr(norm, 'adkar_reminder_toggle'))
+        self.morning_adkar_lbl.set_text(tr(norm, 'morning_adkar_offset_lbl'))
+        self.evening_adkar_lbl.set_text(tr(norm, 'evening_adkar_offset_lbl'))
 
         self.upd_sec_title.set_text(tr(norm, 'sec_updates'))
         self.creator_sec_title.set_text(tr(norm, 'sec_creator'))
@@ -790,11 +867,15 @@ class SettingsPanel(Gtk.Box):
         cfg.language = self._draft_language
         cfg.top_bar_mode = self.top_bar_switch.get_active()
         cfg.position_locked = self.pin_switch.get_active()
+        cfg.animations_enabled = self.anim_switch.get_active()
         cfg.notifications_enabled = self.notif_switch.get_active()
         cfg.friday_reminder_enabled = self.jumaa_switch.get_active()
         cfg.friday_reminder_minutes = int(self.jumaa_spin.get_value())
         cfg.audio_enabled = self.audio_switch.get_active()
         cfg.adhan_audio_path = self._draft_audio_path
+        cfg.adkar_reminder_enabled = self.adkar_reminder_switch.get_active()
+        cfg.morning_adkar_offset_minutes = int(self.morning_adkar_spin.get_value())
+        cfg.evening_adkar_offset_minutes = int(self.evening_adkar_spin.get_value())
         cfg.lock_enabled = self.lock_switch.get_active()
         cfg.custom_lock_command = self.lock_entry.get_text().strip() or 'ft_lock'
 

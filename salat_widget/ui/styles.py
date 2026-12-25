@@ -131,6 +131,46 @@ _EXTERNAL_LINK_SVG = (
     '</svg>'
 )
 
+_BOOK_SVG = (
+    '<svg width="15" height="15" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<path d="M4.2 3.8C4.2 3.1 4.8 2.5 5.5 2.5H14.5C15.2 2.5 15.8 3.1 15.8 3.8V16.8L10 13.6L4.2 16.8V3.8Z" '
+    'fill="{color}" fill-opacity="0.22" stroke="{color}" stroke-width="1.5" stroke-linejoin="round"/>'
+    '</svg>'
+)
+
+_SUN_SVG = (
+    '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<circle cx="10" cy="10" r="3.4" stroke="{color}" stroke-width="1.5"/>'
+    '<path d="M10 2.6V4.4M10 15.6V17.4M2.6 10H4.4M15.6 10H17.4'
+    'M4.8 4.8L6.1 6.1M13.9 13.9L15.2 15.2M15.2 4.8L13.9 6.1M6.1 13.9L4.8 15.2" '
+    'stroke="{color}" stroke-width="1.5" stroke-linecap="round"/>'
+    '</svg>'
+)
+
+_MOON_SVG = (
+    '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<path d="M14.8 12.6A5.6 5.6 0 0 1 7.4 5.2A5.8 5.8 0 1 0 14.8 12.6Z" '
+    'fill="{color}" fill-opacity="0.25" stroke="{color}" stroke-width="1.45" stroke-linejoin="round"/>'
+    '</svg>'
+)
+
+_FLAME_SVG = (
+    '<svg width="14" height="14" viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<path d="M10.4 2.4C10.8 5.4 8.2 6.8 8.2 9.4C8.2 10.7 9.1 11.6 10.2 11.6C11.5 11.6 12.4 10.5 12.4 9.0'
+    'C12.4 8.1 12.1 7.3 11.7 6.7C13.8 7.8 15.2 9.8 15.2 12.1C15.2 15.1 12.9 17.5 10.0 17.5'
+    'C7.1 17.5 4.8 15.1 4.8 12.1C4.8 8.8 7.4 5.6 10.4 2.4Z" '
+    'fill="{color}" fill-opacity="0.88"/>'
+    '</svg>'
+)
+
+_INFO_SVG = (
+    '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" xmlns="http://www.w3.org/2000/svg">'
+    '<circle cx="8" cy="8" r="6.2" stroke="{color}" stroke-width="1.35"/>'
+    '<circle cx="8" cy="5.2" r="0.85" fill="{color}"/>'
+    '<path d="M8 7.4V11.2" stroke="{color}" stroke-width="1.45" stroke-linecap="round"/>'
+    '</svg>'
+)
+
 APP_CSS = b"""
 * {
     font-family: "Ubuntu", "Noto Sans Arabic", "Inter", "Cantarell", "DejaVu Sans", sans-serif;
@@ -145,42 +185,47 @@ window.salat-settings-window {
     color: #f1f5f9;
 }
 
-/* Floating Pill - Dynamic Island Capsule */
+/* Floating Pill - 3D Dynamic Island Capsule */
 .salat-pill {
-    background-color: #080a0e;
-    border: 1px solid rgba(255, 255, 255, 0.13);
+    background-image: linear-gradient(180deg, #121722 0%, #07090e 100%);
+    border: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 999px;
     padding: 5px 14px;
     color: #f8fafc;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 12px rgba(0, 0, 0, 0.45);
+    transition: all 160ms ease;
 }
 
 .salat-pill:hover,
 .salat-pill.salat-pill-hover {
-    background-color: #10141c;
+    background-image: linear-gradient(180deg, #171e2c 0%, #0c1018 100%);
     border-color: rgba(16, 185, 129, 0.72);
+    box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.22), 0 4px 14px rgba(16, 185, 129, 0.20);
 }
 
 .salat-pill.top-bar-mode {
-    background-color: #080a0e;
-    border: 1px solid rgba(255, 255, 255, 0.14);
+    background-image: linear-gradient(180deg, #121722 0%, #07090e 100%);
+    border: 1px solid rgba(255, 255, 255, 0.15);
     border-radius: 999px;
     padding: 1px 11px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 2px 6px rgba(0, 0, 0, 0.40);
 }
 
 .salat-pill.top-bar-mode:hover,
 .salat-pill.top-bar-mode.salat-pill-hover {
-    background-color: #11161f;
+    background-image: linear-gradient(180deg, #171e2c 0%, #0c1018 100%);
     border-color: rgba(16, 185, 129, 0.78);
 }
 
 .salat-pill.iqama-mode {
-    background-color: #261014;
+    background-image: linear-gradient(180deg, #35131a 0%, #1c0a0e 100%);
     border: 1px solid #ef4444;
+    box-shadow: inset 0 1px 0 rgba(248, 113, 113, 0.25), 0 4px 14px rgba(239, 68, 68, 0.25);
 }
 
 .salat-pill.iqama-mode:hover,
 .salat-pill.iqama-mode.salat-pill-hover {
-    background-color: #32141a;
+    background-image: linear-gradient(180deg, #421821 0%, #260d12 100%);
     border-color: #f87171;
 }
 
@@ -224,36 +269,69 @@ window.salat-settings-window {
 }
 
 .salat-island-shell {
-    background-color: #090b0f;
-    border: 1px solid rgba(255, 255, 255, 0.11);
+    background-image: linear-gradient(180deg, #0d1118 0%, #07090d 100%);
+    border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 26px;
     color: #f1f5f9;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10), 0 14px 36px rgba(0, 0, 0, 0.55);
 }
 
 .salat-schedule-page {
-    padding: 13px 14px 13px 14px;
+    padding: 8px 13px 13px 13px;
 }
 
-/* Header Glass Card */
-.salat-header-card {
-    background-color: #10141a;
-    border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 18px;
-    padding: 9px 11px;
+/* Unified Mockup Top Header */
+.salat-unified-header {
+    padding: 12px 14px 6px 14px;
 }
 
 .salat-header-emblem {
-    background-color: #0d2b21;
-    border: 1px solid rgba(52, 211, 153, 0.28);
-    border-radius: 999px;
-    min-width: 34px;
-    min-height: 34px;
+    background-image: linear-gradient(180deg, #123b2c 0%, #092119 100%);
+    border: 1px solid rgba(52, 211, 153, 0.34);
+    border-radius: 12px;
+    min-width: 38px;
+    min-height: 38px;
     padding: 4px;
+    box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.28), 0 4px 12px rgba(16, 185, 129, 0.16);
+    transition: all 160ms ease;
 }
 
 .salat-header-emblem.iqama-mode {
-    background-color: #2c1218;
-    border-color: rgba(248, 113, 113, 0.45);
+    background-image: linear-gradient(180deg, #3c161e 0%, #220b10 100%);
+    border-color: rgba(248, 113, 113, 0.50);
+    box-shadow: inset 0 1px 0 rgba(248, 113, 113, 0.25), 0 4px 12px rgba(239, 68, 68, 0.22);
+}
+
+.salat-circle-icon-btn {
+    background-image: linear-gradient(180deg, #171d28 0%, #0d1118 100%);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    border-radius: 999px;
+    min-width: 34px;
+    min-height: 34px;
+    padding: 0;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.09), 0 3px 8px rgba(0, 0, 0, 0.35);
+    transition: all 150ms ease;
+}
+
+.salat-circle-icon-btn:hover {
+    background-image: linear-gradient(180deg, #1f2736 0%, #131924 100%);
+    border-color: rgba(255, 255, 255, 0.22);
+}
+
+.salat-circle-icon-btn:active {
+    background-image: linear-gradient(180deg, #0b0e14 0%, #121722 100%);
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
+}
+
+.salat-circle-icon-btn-pinned {
+    background-image: linear-gradient(180deg, #103b2c 0%, #08231a 100%);
+    border-color: rgba(52, 211, 153, 0.48);
+    box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.30), 0 3px 12px rgba(16, 185, 129, 0.22);
+}
+
+.salat-circle-icon-btn-pinned:hover {
+    background-image: linear-gradient(180deg, #144a37 0%, #0b2c21 100%);
+    border-color: rgba(52, 211, 153, 0.70);
 }
 
 .salat-header-divider {
@@ -762,26 +840,34 @@ progressbar.salat-progress.iqama-mode progress {
 
 /* Prayer Table */
 .salat-table-box {
-    background-color: #10141a;
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background-image: linear-gradient(180deg, #121721 0%, #0c1017 100%);
+    border: 1px solid rgba(255, 255, 255, 0.09);
     border-radius: 18px;
     padding: 7px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 6px 18px rgba(0, 0, 0, 0.35);
 }
 
 .salat-row {
     padding: 8px 12px;
     border-radius: 999px;
     border: 1px solid transparent;
+    transition: all 150ms ease;
+}
+
+.salat-row:hover {
+    background-color: rgba(255, 255, 255, 0.03);
 }
 
 .salat-row-active {
-    background-color: #0e2b20;
-    border: 1px solid rgba(52, 211, 153, 0.52);
+    background-image: linear-gradient(180deg, #113628 0%, #0b241a 100%);
+    border: 1px solid rgba(52, 211, 153, 0.55);
+    box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.25), 0 3px 12px rgba(16, 185, 129, 0.18);
 }
 
 .salat-row-active.iqama-mode {
-    background-color: #2c1318;
-    border: 1px solid rgba(239, 68, 68, 0.65);
+    background-image: linear-gradient(180deg, #38161d 0%, #240d12 100%);
+    border: 1px solid rgba(239, 68, 68, 0.68);
+    box-shadow: inset 0 1px 0 rgba(248, 113, 113, 0.25), 0 3px 12px rgba(239, 68, 68, 0.22);
 }
 
 .salat-row-name {
@@ -1071,6 +1157,188 @@ switch slider {
     color: #34d399;
     font-weight: 700;
 }
+
+/* Top Dynamic Island Mode Switcher (Prayers | Adkar) */
+.salat-nav-bar {
+    padding: 4px 13px 2px 13px;
+}
+
+.salat-nav-track {
+    background-image: linear-gradient(180deg, #0b0e14 0%, #10151f 100%);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 14px;
+    padding: 3px;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.48), 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.salat-nav-btn {
+    background-image: none;
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #8895a7;
+    box-shadow: none;
+    transition: all 160ms ease;
+}
+
+.salat-nav-btn:hover {
+    color: #e2e8f0;
+    background-color: rgba(255, 255, 255, 0.04);
+}
+
+.salat-nav-btn:active {
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45);
+}
+
+.salat-nav-btn-active {
+    background-image: linear-gradient(180deg, #10392b 0%, #0a251c 100%);
+    color: #34d399;
+    border: 1px solid rgba(52, 211, 153, 0.36);
+    box-shadow: inset 0 1px 0 rgba(52, 211, 153, 0.25), 0 3px 10px rgba(16, 185, 129, 0.16);
+}
+
+.salat-nav-btn-active:hover {
+    background-image: linear-gradient(180deg, #134433 0%, #0c2c21 100%);
+    color: #34d399;
+}
+
+.salat-nav-dot {
+    background-color: #fbbf24;
+    border-radius: 99px;
+    min-width: 6px;
+    min-height: 6px;
+    box-shadow: 0 0 6px rgba(251, 191, 36, 0.65);
+}
+
+/* Arabic-only Adkar Book Page (Mockup 3D Neo-Glass) */
+.salat-adkar-page {
+    padding: 6px 13px 13px 13px;
+}
+
+.salat-adkar-seg-track {
+    background-image: linear-gradient(180deg, #0b0e14 0%, #10151f 100%);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: 14px;
+    padding: 3px;
+    box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.48);
+}
+
+.salat-adkar-seg-btn {
+    background-image: none;
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-radius: 11px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #808d9f;
+    box-shadow: none;
+    transition: all 160ms ease;
+}
+
+.salat-adkar-seg-btn:hover {
+    color: #d6dfe9;
+    background-color: rgba(255, 255, 255, 0.03);
+}
+
+.salat-adkar-seg-active {
+    background-image: linear-gradient(180deg, #1b2435 0%, #121824 100%);
+    color: #f8fafc;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 3px 10px rgba(0, 0, 0, 0.40);
+}
+
+.salat-adkar-seg-active:hover {
+    background-image: linear-gradient(180deg, #212c40 0%, #161d2b 100%);
+    color: #ffffff;
+}
+
+.salat-adkar-seg-active-morning {
+    background-image: linear-gradient(180deg, #3b2b14 0%, #241a0c 100%);
+    color: #fcd34d;
+    border: 1px solid rgba(245, 158, 11, 0.42);
+    box-shadow: inset 0 1px 0 rgba(251, 191, 36, 0.25), 0 3px 10px rgba(245, 158, 11, 0.16);
+}
+
+.salat-adkar-seg-active-morning:hover {
+    background-image: linear-gradient(180deg, #473418 0%, #2c200f 100%);
+    color: #fde68a;
+}
+
+.salat-adkar-track-card {
+    background-image: linear-gradient(180deg, #121722 0%, #0c1018 100%);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 7px 11px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
+.salat-adkar-streak {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #eab85c;
+}
+
+.salat-adkar-day-circle {
+    min-width: 24px;
+    min-height: 24px;
+    border-radius: 999px;
+    background-image: linear-gradient(180deg, #141923 0%, #0d1118 100%);
+    border: 1px solid rgba(148, 163, 184, 0.22);
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.40);
+    transition: all 150ms ease;
+}
+
+.salat-adkar-day-wd {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: #8895a7;
+}
+
+.salat-adkar-day-today {
+    border: 1.5px solid #eab85c;
+    background-image: linear-gradient(180deg, #261e10 0%, #151109 100%);
+    box-shadow: 0 0 8px rgba(234, 184, 92, 0.25);
+}
+
+.salat-adkar-day-today .salat-adkar-day-wd {
+    color: #f4d078;
+}
+
+.salat-adkar-day-partial {
+    border: 1.5px solid rgba(234, 184, 92, 0.72);
+    background-image: linear-gradient(180deg, #2b2110 0%, #1a1409 100%);
+}
+
+.salat-adkar-day-partial .salat-adkar-day-wd {
+    color: #f4d078;
+}
+
+.salat-adkar-day-full {
+    border: 1.5px solid rgba(52, 211, 153, 0.78);
+    background-image: linear-gradient(180deg, #103c2c 0%, #09241a 100%);
+    box-shadow: 0 0 8px rgba(52, 211, 153, 0.22);
+}
+
+.salat-adkar-day-full .salat-adkar-day-wd {
+    color: #34d399;
+}
+
+.salat-adkar-fadl-bar {
+    background-image: linear-gradient(180deg, #141c2d 0%, #0d1320 100%);
+    border: 1px solid rgba(234, 184, 92, 0.24);
+    border-radius: 12px;
+    padding: 8px 12px;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.salat-adkar-fadl-lbl {
+    font-size: 11.5px;
+    color: #cbd5e1;
+}
 """
 
 
@@ -1177,6 +1445,26 @@ def load_update_icon(size: int = 16, color: str = '#fbbf24') -> Optional[GdkPixb
 
 def load_external_link_icon(size: int = 12, color: str = '#c9d6ea') -> Optional[GdkPixbuf.Pixbuf]:
     return load_svg_from_string(_EXTERNAL_LINK_SVG.format(color=color), size)
+
+
+def load_book_icon(size: int = 15, color: str = '#34d399') -> Optional[GdkPixbuf.Pixbuf]:
+    return load_svg_from_string(_BOOK_SVG.format(color=color), size)
+
+
+def load_sun_icon(size: int = 14, color: str = '#eab85c') -> Optional[GdkPixbuf.Pixbuf]:
+    return load_svg_from_string(_SUN_SVG.format(color=color), size)
+
+
+def load_moon_icon(size: int = 14, color: str = '#cbd5e1') -> Optional[GdkPixbuf.Pixbuf]:
+    return load_svg_from_string(_MOON_SVG.format(color=color), size)
+
+
+def load_flame_icon(size: int = 14, color: str = '#eab85c') -> Optional[GdkPixbuf.Pixbuf]:
+    return load_svg_from_string(_FLAME_SVG.format(color=color), size)
+
+
+def load_info_icon(size: int = 13, color: str = '#94a3b8') -> Optional[GdkPixbuf.Pixbuf]:
+    return load_svg_from_string(_INFO_SVG.format(color=color), size)
 
 
 def load_prayer_icon(

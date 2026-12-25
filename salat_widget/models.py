@@ -4,7 +4,12 @@ from dataclasses import dataclass, field
 import datetime
 from typing import Dict, Optional
 
-from salat_widget.constants import DEFAULT_FRIDAY_REMINDER_MINUTES, DEFAULT_IQAMA_DELAYS
+from salat_widget.constants import (
+    DEFAULT_EVENING_ADKAR_OFFSET,
+    DEFAULT_FRIDAY_REMINDER_MINUTES,
+    DEFAULT_IQAMA_DELAYS,
+    DEFAULT_MORNING_ADKAR_OFFSET,
+)
 from salat_widget.i18n import normalize_lang
 
 
@@ -16,6 +21,9 @@ class UserConfig:
     notifications_enabled: bool = True
     friday_reminder_enabled: bool = True
     friday_reminder_minutes: int = DEFAULT_FRIDAY_REMINDER_MINUTES
+    adkar_reminder_enabled: bool = True
+    morning_adkar_offset_minutes: int = DEFAULT_MORNING_ADKAR_OFFSET
+    evening_adkar_offset_minutes: int = DEFAULT_EVENING_ADKAR_OFFSET
     lock_enabled: bool = False
     custom_lock_command: str = 'ft_lock'
     widget_x: Optional[int] = None
@@ -23,6 +31,7 @@ class UserConfig:
     top_bar_mode: bool = True
     top_bar_x: Optional[int] = None
     position_locked: bool = False
+    animations_enabled: bool = True
     language: str = 'en'
 
     def to_dict(self) -> dict:
@@ -33,6 +42,9 @@ class UserConfig:
             'notificationsEnabled': self.notifications_enabled,
             'fridayReminderEnabled': self.friday_reminder_enabled,
             'fridayReminderMinutes': self.friday_reminder_minutes,
+            'adkarReminderEnabled': self.adkar_reminder_enabled,
+            'morningAdkarOffsetMinutes': self.morning_adkar_offset_minutes,
+            'eveningAdkarOffsetMinutes': self.evening_adkar_offset_minutes,
             'lockEnabled': self.lock_enabled,
             'customLockCommand': self.custom_lock_command,
             'widgetX': self.widget_x,
@@ -40,6 +52,7 @@ class UserConfig:
             'topBarMode': self.top_bar_mode,
             'topBarX': self.top_bar_x,
             'positionLocked': self.position_locked,
+            'animationsEnabled': self.animations_enabled,
             'language': normalize_lang(self.language),
         }
 
@@ -63,6 +76,20 @@ class UserConfig:
         except (TypeError, ValueError):
             fri_min = DEFAULT_FRIDAY_REMINDER_MINUTES
 
+        try:
+            morn_off = int(data.get('morningAdkarOffsetMinutes', DEFAULT_MORNING_ADKAR_OFFSET))
+            if not (0 <= morn_off <= 180):
+                morn_off = DEFAULT_MORNING_ADKAR_OFFSET
+        except (TypeError, ValueError):
+            morn_off = DEFAULT_MORNING_ADKAR_OFFSET
+
+        try:
+            eve_off = int(data.get('eveningAdkarOffsetMinutes', DEFAULT_EVENING_ADKAR_OFFSET))
+            if not (0 <= eve_off <= 180):
+                eve_off = DEFAULT_EVENING_ADKAR_OFFSET
+        except (TypeError, ValueError):
+            eve_off = DEFAULT_EVENING_ADKAR_OFFSET
+
         wx = data.get('widgetX')
         wy = data.get('widgetY')
         tbx = data.get('topBarX')
@@ -73,6 +100,9 @@ class UserConfig:
             notifications_enabled=bool(data.get('notificationsEnabled', True)),
             friday_reminder_enabled=bool(data.get('fridayReminderEnabled', True)),
             friday_reminder_minutes=fri_min,
+            adkar_reminder_enabled=bool(data.get('adkarReminderEnabled', True)),
+            morning_adkar_offset_minutes=morn_off,
+            evening_adkar_offset_minutes=eve_off,
             lock_enabled=bool(data.get('lockEnabled', False)),
             custom_lock_command=str(data.get('customLockCommand', 'ft_lock') or 'ft_lock'),
             widget_x=wx if isinstance(wx, int) else None,
@@ -80,6 +110,7 @@ class UserConfig:
             top_bar_mode=bool(data.get('topBarMode', True)),
             top_bar_x=tbx if isinstance(tbx, int) else None,
             position_locked=bool(data.get('positionLocked', False)),
+            animations_enabled=bool(data.get('animationsEnabled', True)),
             language=normalize_lang(data.get('language', 'en')),
         )
 

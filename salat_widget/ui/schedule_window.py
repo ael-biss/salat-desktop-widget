@@ -53,9 +53,13 @@ class ScheduleWindow(Gtk.Window):
 
         # Header
         header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
-        pixbuf = load_mosque_icon(24)
+        pixbuf = load_mosque_icon(22)
         if pixbuf:
-            header.pack_start(Gtk.Image.new_from_pixbuf(pixbuf), False, False, 0)
+            emblem = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+            emblem.get_style_context().add_class('salat-header-emblem')
+            emblem.set_valign(Gtk.Align.CENTER)
+            emblem.pack_start(Gtk.Image.new_from_pixbuf(pixbuf), True, True, 0)
+            header.pack_start(emblem, False, False, 0)
 
         title_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
         self.title_lbl = Gtk.Label(xalign=0)

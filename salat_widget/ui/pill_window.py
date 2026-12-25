@@ -12,6 +12,7 @@ gi.require_version('Gdk', '3.0')
 from gi.repository import Gdk, GLib, Gtk
 
 from salat_widget.constants import APP_NAME
+from salat_widget.core.adkar_logic import check_adkar_reminder, is_adkar_due
 from salat_widget.core.calculator import (
     check_jumaa_reminder,
     find_active_prayer,
@@ -20,6 +21,7 @@ from salat_widget.core.calculator import (
 )
 from salat_widget.i18n import is_rtl, prayer_name, tr
 from salat_widget.models import ActivePrayer, PrayerEntry, UserConfig
+from salat_widget.services.adkar_service import AdkarService
 from salat_widget.services.audio_service import AudioService
 from salat_widget.services.config_service import ConfigService
 from salat_widget.services.desktop_entry import ensure_desktop_entry
@@ -46,6 +48,7 @@ class PillWindow(Gtk.Window):
         audio_service: AudioService,
         system_service: SystemService,
         update_service: Optional[UpdateService] = None,
+        adkar_service: Optional[AdkarService] = None,
         simulate: Optional[str] = None,
         on_top_bar_mode_changed: Optional[Callable[[bool], None]] = None,
         initial_day_data: Optional[Dict[str, str]] = None,
@@ -61,6 +64,7 @@ class PillWindow(Gtk.Window):
         self.audio_service = audio_service
         self.system_service = system_service
         self.update_service = update_service or UpdateService()
+        self.adkar_service = adkar_service or AdkarService()
         self.simulate = simulate
         self.on_top_bar_mode_changed = on_top_bar_mode_changed
         self._sim_start = datetime.datetime.now()
@@ -166,6 +170,7 @@ class PillWindow(Gtk.Window):
             config_service=self.config_service,
             on_open_schedule=self.schedule_win.open_window,
             on_refresh=lambda: self.refresh_data(force=True),
+            adkar_service=self.adkar_service,
             audio_service=self.audio_service,
             update_service=self.update_service,
             on_reset_position=self.reset_position,
@@ -342,6 +347,7 @@ class PillWindow(Gtk.Window):
             self._raw_drag_button = 0
             self._dragging = False
         apply_rtl_layout(self, is_rtl(cfg.language), ltr_widgets=(self.time_lbl,))
+        self.popup_win.set_animations_enabled(cfg.animations_enabled)
         self.popup_win.apply_language(cfg.language)
         self.schedule_win.apply_language(cfg.language)
         self.update_win.apply_language(cfg.language)
@@ -771,6 +777,40 @@ class PillWindow(Gtk.Window):
                         tr(lang, 'notif_jumaa_body', minutes=rem_min),
                         enabled=cfg.notifications_enabled,
                     )
+
+        # Prayer-linked Morning & Evening Adkar reminder check
+        if self.simulate != 'sky' and self.entries:
+            morning_done = self.adkar_service.is_session_completed('morning', today)
+            evening_done = self.adkar_service.is_session_completed('evening', today)
+            due_session = is_adkar_due(
+                entries=self.entries,
+                now=now,
+                morning_offset=cfg.morning_adkar_offset_minutes,
+                evening_offset=cfg.evening_adkar_offset_minutes,
+                morning_done=morning_done,
+                evening_done=evening_done,
+            )
+            self.popup_win.set_adkar_due(due_session)
+            if cfg.adkar_reminder_enabled:
+                rem_session = check_adkar_reminder(
+                    entries=self.entries,
+                    now=now,
+                    morning_offset=cfg.morning_adkar_offset_minutes,
+                    evening_offset=cfg.evening_adkar_offset_minutes,
+                    morning_done=morning_done,
+                    evening_done=evening_done,
+                )
+                if rem_session is not None:
+                    adkar_key = f'{today.isoformat()}-adkar-{rem_session}'
+                    if adkar_key not in self.triggered_events:
+                        self.triggered_events.add(adkar_key)
+                        title_key = 'notif_adkar_morning_title' if rem_session == 'morning' else 'notif_adkar_evening_title'
+                        body_key = 'notif_adkar_morning_body' if rem_session == 'morning' else 'notif_adkar_evening_body'
+                        self.system_service.notify(
+                            tr(lang, title_key),
+                            tr(lang, body_key),
+                            enabled=cfg.notifications_enabled,
+                        )
 
         phase = self.active.phase
         prayer = self.active.prayer

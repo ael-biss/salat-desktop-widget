@@ -51,6 +51,7 @@ def build() -> None:
             'reload_icon.svg',
             'settings-general.svg',
             'adan.mp3',
+            'Amiri-Regular.ttf',
         )
         out_assets = os.path.join(stage_dir, 'assets')
         os.makedirs(out_assets, exist_ok=True)

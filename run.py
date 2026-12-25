@@ -9,12 +9,14 @@ import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk
 
+from salat_widget.services.adkar_service import AdkarService
 from salat_widget.services.audio_service import AudioService
 from salat_widget.services.config_service import ConfigService
 from salat_widget.services.desktop_entry import ensure_desktop_entry
 from salat_widget.services.prayer_service import PrayerService
 from salat_widget.services.system_service import SystemService
 from salat_widget.services.update_service import UpdateService
+from salat_widget.ui.font_loader import register_bundled_fonts
 from salat_widget.ui.pill_window import PillWindow
 from salat_widget.ui.styles import install_css
 
@@ -38,6 +40,7 @@ class AppController:
         self.audio_service = AudioService()
         self.system_service = SystemService()
         self.update_service = UpdateService()
+        self.adkar_service = AdkarService()
         if not self.simulate:
             ensure_desktop_entry()
         self.pill: Optional[PillWindow] = None
@@ -55,6 +58,7 @@ class AppController:
             audio_service=self.audio_service,
             system_service=self.system_service,
             update_service=self.update_service,
+            adkar_service=self.adkar_service,
             simulate=self.simulate,
             on_top_bar_mode_changed=self._on_mode_changed,
             initial_day_data=initial_day_data,
@@ -81,6 +85,7 @@ class AppController:
 def main() -> None:
     args = parse_args()
     signal.signal(signal.SIGINT, signal.SIG_DFL)
+    register_bundled_fonts()
     install_css()
     controller = AppController(simulate=args.simulate)
     try:

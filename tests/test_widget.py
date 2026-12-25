@@ -673,6 +673,221 @@ class TestSalatWidget(unittest.TestCase):
             )
             self.assertEqual(cmd, f'/usr/bin/python3 "{os.path.abspath(spaced_run)}"')
 
+    def test_adkar_data_arabic_only_and_valid(self):
+        import re
+        from salat_widget.core.adkar_data import EVENING_ADKAR, MORNING_ADKAR
+
+        self.assertGreaterEqual(len(MORNING_ADKAR), 20)
+        self.assertGreaterEqual(len(EVENING_ADKAR), 20)
+
+        pango_ctx = None
+        try:
+            import cairo
+            import gi
+            gi.require_version('Pango', '1.0')
+            gi.require_version('PangoCairo', '1.0')
+            from gi.repository import Pango, PangoCairo
+
+            surf = cairo.ImageSurface(cairo.FORMAT_ARGB32, 320, 120)
+            cr = cairo.Context(surf)
+            font = Pango.FontDescription.from_string('Amiri, Noto Naskh Arabic, Scheherazade New, DejaVu Sans 14')
+            pango_ctx = (cr, font, PangoCairo)
+        except (ImportError, ValueError):
+            pango_ctx = None
+
+        seen_ids = set()
+        latin_re = re.compile(r'[A-Za-z]')
+        for item in MORNING_ADKAR + EVENING_ADKAR:
+            self.assertNotIn(item.id, seen_ids)
+            seen_ids.add(item.id)
+            self.assertGreaterEqual(item.count, 1)
+            self.assertTrue(item.title.strip())
+            self.assertTrue(item.text.strip())
+            self.assertTrue(item.fadl.strip())
+            self.assertNotIn('۝', item.text)
+            self.assertNotIn('ﷺ', item.title + item.text + item.fadl)
+            for bad_mark in ('\u0670', 'ۚ', 'ۗ', 'ۖ'):
+                self.assertNotIn(bad_mark, item.text)
+            self.assertIsNone(latin_re.search(item.title), f'Latin chars in title: {item.title}')
+            self.assertIsNone(latin_re.search(item.text), f'Latin chars in text: {item.text}')
+            self.assertIsNone(latin_re.search(item.fadl), f'Latin chars in fadl: {item.fadl}')
+            if pango_ctx is not None:
+                cr, font, PangoCairo = pango_ctx
+                for field_val in (item.title, item.text, item.fadl):
+                    lay = PangoCairo.create_layout(cr)
+                    lay.set_font_description(font)
+                    lay.set_text(field_val, -1)
+                    self.assertEqual(lay.get_unknown_glyphs_count(), 0, f'Unknown glyph in {item.id}: {field_val}')
+
+        ikhlas = next(i for i in MORNING_ADKAR if i.id == 'm_ikhlas')
+        for marker in ('﴿1﴾', '﴿2﴾', '﴿3﴾', '﴿4﴾'):
+            self.assertIn(marker, ikhlas.text)
+
+    def test_adkar_service_counters_and_persistence(self):
+        from salat_widget.core.adkar_data import MORNING_ADKAR
+        from salat_widget.services.adkar_service import AdkarService
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_path = os.path.join(tmpdir, 'adkar_state.json')
+            svc = AdkarService(state_file=state_path)
+            day = datetime.date(2026, 12, 25)
+
+            # Increment/decrement clamping on first item (count=1)
+            first = MORNING_ADKAR[0]
+            val, just_done, sess_done = svc.increment('morning', first.id, day=day)
+            self.assertEqual(val, 1)
+            self.assertTrue(just_done)
+            self.assertFalse(sess_done)
+
+            # Incrementing past target clamps
+            val2, just_done2, _ = svc.increment('morning', first.id, day=day)
+            self.assertEqual(val2, 1)
+            self.assertFalse(just_done2)
+
+            # Decrementing reduces to 0 and clamps at 0
+            dval, _ = svc.decrement('morning', first.id, day=day)
+            self.assertEqual(dval, 0)
+            dval2, _ = svc.decrement('morning', first.id, day=day)
+            self.assertEqual(dval2, 0)
+
+            # Complete all morning items -> session_completed True
+            for item in MORNING_ADKAR:
+                for _ in range(item.count):
+                    svc.increment('morning', item.id, day=day)
+            self.assertTrue(svc.is_session_completed('morning', day=day))
+
+            # Decrementing one item un-completes the session
+            svc.decrement('morning', first.id, day=day)
+            self.assertFalse(svc.is_session_completed('morning', day=day))
+
+            # Index persistence across reload
+            svc.set_index('morning', 5, day=day)
+            reloaded = AdkarService(state_file=state_path)
+            self.assertEqual(reloaded.get_index('morning', day=day), 5)
+
+    def test_adkar_logic_reminders_and_strict_streak(self):
+        from salat_widget.core.adkar_logic import (
+            build_seven_day_summary,
+            check_adkar_reminder,
+            compute_strict_streak,
+            default_adkar_session,
+        )
+
+        now = datetime.datetime(2026, 12, 25, 6, 0, 0)
+        entries = parse_prayer_entries(SAMPLE_DAY, {'Fajr': 25, 'Dhuhr': 12, 'Asr': 12, 'Maghrib': 7, 'Ishae': 12}, now)
+
+        # Default session: morning strictly between Fajr and Asr; evening from Asr until Fajr (including pre-Fajr night)
+        self.assertEqual(default_adkar_session(entries, datetime.datetime(2026, 12, 25, 2, 0)), 'evening')
+        self.assertEqual(default_adkar_session(entries, datetime.datetime(2026, 12, 25, 8, 0)), 'morning')
+        self.assertEqual(default_adkar_session(entries, datetime.datetime(2026, 12, 25, 16, 0)), 'evening')
+
+        # Fajr is 05:08 -> +30m = 05:38
+        self.assertIsNone(check_adkar_reminder(entries, datetime.datetime(2026, 12, 25, 5, 30), 30, 30, False, False))
+        self.assertEqual(check_adkar_reminder(entries, datetime.datetime(2026, 12, 25, 5, 45), 30, 30, False, False), 'morning')
+        # Skipped if already completed
+        self.assertIsNone(check_adkar_reminder(entries, datetime.datetime(2026, 12, 25, 5, 45), 30, 30, True, False))
+
+        # Asr is 15:22 -> +30m = 15:52
+        self.assertEqual(check_adkar_reminder(entries, datetime.datetime(2026, 12, 25, 16, 5), 30, 30, True, False), 'evening')
+        self.assertIsNone(check_adkar_reminder(entries, datetime.datetime(2026, 12, 25, 16, 5), 30, 30, True, True))
+
+        # Strict streak requires BOTH morning and evening
+        today = datetime.date(2026, 12, 25)
+        history = {
+            '2026-12-22': {'morning': {'completed': True}, 'evening': {'completed': False}},  # partial breaks streak
+            '2026-12-23': {'morning': {'completed': True}, 'evening': {'completed': True}},
+            '2026-12-24': {'morning': {'completed': True}, 'evening': {'completed': True}},
+            '2026-12-25': {'morning': {'completed': True}, 'evening': {'completed': False}},  # today in progress
+        }
+        self.assertEqual(compute_strict_streak(history, today), 2)
+
+        history['2026-12-25']['evening']['completed'] = True
+        self.assertEqual(compute_strict_streak(history, today), 3)
+
+        summary = build_seven_day_summary(history, today)
+        self.assertEqual(len(summary), 7)
+        self.assertTrue(summary[0]['is_today'])
+        self.assertEqual(summary[0]['status'], 'full')
+        self.assertEqual(summary[3]['status'], 'partial')
+        self.assertEqual(summary[-1]['status'], 'none')
+
+    def test_bundled_arabic_font_exists_and_loads(self):
+        from salat_widget.constants import ARABIC_FONT_PATH
+        from salat_widget.ui.font_loader import register_bundled_fonts
+
+        self.assertTrue(os.path.isfile(ARABIC_FONT_PATH), 'Amiri-Regular.ttf missing')
+        self.assertIsInstance(register_bundled_fonts(), bool)
+
+    def test_user_config_adkar_roundtrip_and_clamping(self):
+        cfg = UserConfig(
+            adkar_reminder_enabled=False,
+            morning_adkar_offset_minutes=45,
+            evening_adkar_offset_minutes=15,
+            animations_enabled=False,
+        )
+        parsed = UserConfig.from_dict(cfg.to_dict())
+        self.assertFalse(parsed.adkar_reminder_enabled)
+        self.assertEqual(parsed.morning_adkar_offset_minutes, 45)
+        self.assertEqual(parsed.evening_adkar_offset_minutes, 15)
+        self.assertFalse(parsed.animations_enabled)
+
+        clamped = UserConfig.from_dict({
+            'morningAdkarOffsetMinutes': 999,
+            'eveningAdkarOffsetMinutes': -5,
+        })
+        self.assertEqual(clamped.morning_adkar_offset_minutes, 30)
+        self.assertEqual(clamped.evening_adkar_offset_minutes, 30)
+        self.assertTrue(clamped.animations_enabled)
+
+    def test_adkar_book_cairo_render_headless(self):
+        try:
+            import cairo
+        except ImportError:
+            return
+        from salat_widget.ui.adkar_book import BookPageData, render_book_frame
+
+        p1 = BookPageData(
+            title='آيَةُ الْكُرْسِيِّ',
+            text='اللَّهُ لَا إِلَهَ إِلَّا هُوَ الْحَيُّ الْقَيُّومُ',
+            fadl='مَنْ قَالَهَا حِينَ يُصْبِحُ أُجِيرَ مِنَ الْجِنِّ.',
+            count=0,
+            target=1,
+            page_num=1,
+            total_pages=23,
+            session='morning',
+            segment_states=('current', 'pending', 'pending', 'pending', 'pending'),
+        )
+        p2 = BookPageData(
+            title='سُورَةُ الْإِخْلَاصِ',
+            text='قُلْ هُوَ اللَّهُ أَحَدٌ',
+            fadl='تَكْفِيهِ مِنْ كُلِّ شَيْءٍ.',
+            count=3,
+            target=3,
+            page_num=2,
+            total_pages=23,
+            session='evening',
+            segment_states=('done', 'current', 'pending', 'pending', 'pending'),
+        )
+        comp = BookPageData(
+            title='أذكار الصباح',
+            text='',
+            fadl='',
+            count=1,
+            target=1,
+            page_num=23,
+            total_pages=23,
+            is_completion=True,
+            session_label='أذكار الصباح',
+            segment_states=('done', 'done', 'done', 'done', 'done'),
+        )
+
+        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 410, 396)
+        cr = cairo.Context(surface)
+        render_book_frame(cr, 410, 396, p1, orb_scale=0.94, hover_x=0.5, hover_y=0.4, hover_alpha=0.8, hover_target='orb', fadl_open=True)
+        render_book_frame(cr, 410, 396, p2, from_page=p1, flip_progress=0.5, flip_direction=1)
+        render_book_frame(cr, 410, 396, p1, from_page=p2, flip_progress=0.5, flip_direction=-1, ripple_progress=0.4, ripple_x=200, ripple_y=150)
+        render_book_frame(cr, 410, 396, comp, glow_alpha=0.8)
+
 
 if __name__ == '__main__':
     unittest.main()

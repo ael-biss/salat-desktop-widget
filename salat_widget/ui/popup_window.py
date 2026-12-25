@@ -25,17 +25,19 @@ from salat_widget.i18n import (
     tr,
 )
 from salat_widget.models import ActivePrayer, PrayerEntry
+from salat_widget.services.adkar_service import AdkarService
 from salat_widget.services.audio_service import AudioService
 from salat_widget.services.config_service import ConfigService
 from salat_widget.services.update_service import UpdateService
+from salat_widget.ui.adkar_panel import AdkarPanel
 from salat_widget.ui.settings_panel import SettingsPanel
 from salat_widget.ui.sky_hero import SkyHeroCanvas
 from salat_widget.ui.styles import (
     apply_rtl_layout,
     enable_rgba,
+    load_book_icon,
     load_calendar_icon,
     load_clock_icon,
-    load_location_pin_icon,
     load_mosque_glyph_icon,
     load_prayer_icon,
     load_sunrise_badge_icon,
@@ -47,6 +49,7 @@ from salat_widget.ui.styles import (
 
 class PopupWindow(Gtk.Window):
     SCHEDULE_WIDTH = 424
+    ADKAR_WIDTH = 436
     SETTINGS_WIDTH = 446
 
     def __init__(
@@ -54,6 +57,7 @@ class PopupWindow(Gtk.Window):
         config_service: ConfigService,
         on_open_schedule: Callable[[], None],
         on_refresh: Callable[[], None],
+        adkar_service: Optional[AdkarService] = None,
         audio_service: Optional[AudioService] = None,
         update_service: Optional[UpdateService] = None,
         on_reset_position: Optional[Callable[[], None]] = None,
@@ -67,6 +71,7 @@ class PopupWindow(Gtk.Window):
     ) -> None:
         super().__init__(type=Gtk.WindowType.TOPLEVEL)
         self.config_service = config_service
+        self.adkar_service = adkar_service or AdkarService()
         self.audio_service = audio_service or AudioService()
         self.update_service = update_service or UpdateService()
         self.on_open_settings = on_open_settings
@@ -78,10 +83,12 @@ class PopupWindow(Gtk.Window):
 
         self._opened_at: float = 0.0
         self._last_day_data: Optional[Dict[str, str]] = None
+        self._last_entries: List[PrayerEntry] = []
         self._last_table_state: Optional[tuple] = None
         self._anchor_window: Optional[Gtk.Window] = None
         self._current_page: str = 'schedule'
         self._current_width: int = self.SCHEDULE_WIDTH
+        self._popup_pinned_open: bool = False
         self._morph_source_id: Optional[int] = None
         self._open_anim_source_id: Optional[int] = None
         self._available_update_ver: Optional[str] = None
@@ -107,6 +114,57 @@ class PopupWindow(Gtk.Window):
         self.island_shell.set_size_request(self.SCHEDULE_WIDTH, -1)
         self.add(self.island_shell)
 
+        # Unified Top Header (City/Date + Keep-Open Pin + Settings)
+        self.unified_header = self._build_unified_header()
+        self.island_shell.pack_start(self.unified_header, False, False, 0)
+
+        # Top Mode Switcher (Prayers | الأذكار)
+        self.nav_bar = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=0)
+        self.nav_bar.get_style_context().add_class('salat-nav-bar')
+        nav_track = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
+        nav_track.get_style_context().add_class('salat-nav-track')
+        nav_track.set_homogeneous(True)
+
+        self.nav_prayers_btn = Gtk.Button()
+        self.nav_prayers_btn.get_style_context().add_class('salat-nav-btn')
+        prayers_btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        prayers_btn_box.set_halign(Gtk.Align.CENTER)
+        self._nav_mosque_active = load_mosque_glyph_icon(14, color='#34d399')
+        self._nav_mosque_muted = load_mosque_glyph_icon(14, color='#64748b')
+        self.nav_prayers_img = Gtk.Image()
+        if self._nav_mosque_active:
+            self.nav_prayers_img.set_from_pixbuf(self._nav_mosque_active)
+        self.nav_prayers_lbl = Gtk.Label()
+        prayers_btn_box.pack_start(self.nav_prayers_img, False, False, 0)
+        prayers_btn_box.pack_start(self.nav_prayers_lbl, False, False, 0)
+        self.nav_prayers_btn.add(prayers_btn_box)
+        self.nav_prayers_btn.connect('clicked', lambda *_: self.show_schedule(animate=True))
+
+        self.nav_adkar_btn = Gtk.Button()
+        self.nav_adkar_btn.get_style_context().add_class('salat-nav-btn')
+        adkar_btn_box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        adkar_btn_box.set_halign(Gtk.Align.CENTER)
+        self._nav_book_active = load_book_icon(14, color='#34d399')
+        self._nav_book_muted = load_book_icon(14, color='#64748b')
+        self.nav_adkar_img = Gtk.Image()
+        if self._nav_book_muted:
+            self.nav_adkar_img.set_from_pixbuf(self._nav_book_muted)
+        self.nav_adkar_lbl = Gtk.Label()
+        self.nav_adkar_dot = Gtk.Box()
+        self.nav_adkar_dot.get_style_context().add_class('salat-nav-dot')
+        self.nav_adkar_dot.set_valign(Gtk.Align.CENTER)
+        self.nav_adkar_dot.set_no_show_all(True)
+        adkar_btn_box.pack_start(self.nav_adkar_img, False, False, 0)
+        adkar_btn_box.pack_start(self.nav_adkar_lbl, False, False, 0)
+        adkar_btn_box.pack_start(self.nav_adkar_dot, False, False, 0)
+        self.nav_adkar_btn.add(adkar_btn_box)
+        self.nav_adkar_btn.connect('clicked', lambda *_: self.show_adkar(animate=True))
+
+        nav_track.pack_start(self.nav_prayers_btn, True, True, 0)
+        nav_track.pack_start(self.nav_adkar_btn, True, True, 0)
+        self.nav_bar.pack_start(nav_track, True, True, 0)
+        self.island_shell.pack_start(self.nav_bar, False, False, 0)
+
         self.page_stack = Gtk.Stack()
         self.page_stack.set_homogeneous(False)
         self.page_stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
@@ -117,7 +175,11 @@ class PopupWindow(Gtk.Window):
         self.schedule_page = self._build_schedule_page()
         self.page_stack.add_named(self.schedule_page, 'schedule')
 
-        # Page 2: Inline Dynamic Island Settings Panel
+        # Page 2: Arabic-only Illuminated Adkar Book
+        self.adkar_panel = AdkarPanel(adkar_service=self.adkar_service)
+        self.page_stack.add_named(self.adkar_panel, 'adkar')
+
+        # Page 3: Inline Dynamic Island Settings Panel
         self.settings_panel = SettingsPanel(
             parent_window=self,
             config_service=self.config_service,
@@ -136,15 +198,12 @@ class PopupWindow(Gtk.Window):
         self.page_stack.show_all()
         self.page_stack.set_visible_child_name('schedule')
 
+        self.set_animations_enabled(self.config_service.config.animations_enabled)
         self.apply_language(self.config_service.config.language)
 
-    def _build_schedule_page(self) -> Gtk.Box:
-        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
-        card.get_style_context().add_class('salat-schedule-page')
-
-        # 1. Header Glass Card: Mosque Emblem + City/Region | Calendar/Date/Hijri | Settings Gear
-        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=9)
-        header.get_style_context().add_class('salat-header-card')
+    def _build_unified_header(self) -> Gtk.Box:
+        header = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+        header.get_style_context().add_class('salat-unified-header')
 
         self._emblem_green = load_mosque_glyph_icon(20, color='#34d399')
         self._emblem_red = load_mosque_glyph_icon(20, color='#f87171')
@@ -163,39 +222,18 @@ class PopupWindow(Gtk.Window):
         title_col.set_valign(Gtk.Align.CENTER)
         self.title_lbl = Gtk.Label(xalign=0)
         self.title_lbl.get_style_context().add_class('salat-title')
-        region_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=3)
-        pin_loc_pb = load_location_pin_icon(11, color='#34d399')
-        if pin_loc_pb:
-            region_row.pack_start(Gtk.Image.new_from_pixbuf(pin_loc_pb), False, False, 0)
-        self.region_lbl = Gtk.Label(xalign=0)
-        self.region_lbl.get_style_context().add_class('salat-region-lbl')
-        region_row.pack_start(self.region_lbl, False, False, 0)
-        title_col.pack_start(self.title_lbl, False, False, 0)
-        title_col.pack_start(region_row, False, False, 0)
-        header.pack_start(title_col, True, True, 0)
-
-        divider = Gtk.Box()
-        divider.get_style_context().add_class('salat-header-divider')
-        header.pack_start(divider, False, False, 2)
-
-        date_group = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
-        date_group.set_valign(Gtk.Align.CENTER)
-        cal_hdr_pb = load_calendar_icon(14, color='#34d399')
-        if cal_hdr_pb:
-            cal_img = Gtk.Image.new_from_pixbuf(cal_hdr_pb)
-            cal_img.set_valign(Gtk.Align.CENTER)
-            date_group.pack_start(cal_img, False, False, 0)
-        date_col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1)
+        date_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=5)
         self.sub_lbl = Gtk.Label(xalign=0)
         self.sub_lbl.get_style_context().add_class('salat-header-date')
         self.hijri_lbl = Gtk.Label(xalign=0)
         self.hijri_lbl.get_style_context().add_class('salat-header-hijri')
-        date_col.pack_start(self.sub_lbl, False, False, 0)
-        date_col.pack_start(self.hijri_lbl, False, False, 0)
-        date_group.pack_start(date_col, False, False, 0)
-        header.pack_start(date_group, False, False, 0)
+        date_row.pack_start(self.sub_lbl, False, False, 0)
+        date_row.pack_start(self.hijri_lbl, False, False, 0)
+        title_col.pack_start(self.title_lbl, False, False, 0)
+        title_col.pack_start(date_row, False, False, 0)
+        header.pack_start(title_col, True, True, 0)
 
-        header_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        header_btns = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=7)
         header_btns.set_valign(Gtk.Align.CENTER)
 
         self._update_pb = load_update_icon(16, color='#fbbf24')
@@ -209,11 +247,22 @@ class PopupWindow(Gtk.Window):
         self.update_icon_btn.connect('clicked', self._on_update_icon_clicked)
         header_btns.pack_start(self.update_icon_btn, False, False, 0)
 
+        self._pin_pb_default = load_tinted_svg_icon(PIN_ICON_PATH, 15, stroke_color='#94a3b8')
+        self._pin_pb_active = load_tinted_svg_icon(PIN_ICON_PATH, 15, stroke_color='#34d399')
+        self.pin_icon_img = Gtk.Image()
+        self.pin_btn = Gtk.Button()
+        self.pin_btn.get_style_context().add_class('salat-circle-icon-btn')
+        self.pin_btn.set_valign(Gtk.Align.CENTER)
+        self.pin_btn.set_image(self.pin_icon_img)
+        self.pin_btn.set_always_show_image(True)
+        self.pin_btn.connect('clicked', self._on_pin_clicked)
+        header_btns.pack_start(self.pin_btn, False, False, 0)
+
         self._settings_pb = load_tinted_svg_icon(
             SETTINGS_ICON_PATH, 16, stroke_color='#c9d6ea', stroke_width=3.2
         )
         self.settings_btn = Gtk.Button()
-        self.settings_btn.get_style_context().add_class('salat-icon-btn')
+        self.settings_btn.get_style_context().add_class('salat-circle-icon-btn')
         self.settings_btn.set_valign(Gtk.Align.CENTER)
         if self._settings_pb:
             self.settings_btn.set_image(Gtk.Image.new_from_pixbuf(self._settings_pb))
@@ -222,7 +271,11 @@ class PopupWindow(Gtk.Window):
         header_btns.pack_start(self.settings_btn, False, False, 0)
         header.pack_end(header_btns, False, False, 0)
 
-        card.pack_start(header, False, False, 0)
+        return header
+
+    def _build_schedule_page(self) -> Gtk.Box:
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        card.get_style_context().add_class('salat-schedule-page')
 
         # 2. Unified Sky Hero Card: Animated Waterfront Sky + Left Typography + Attached Horizon Footer
         self.hero_frame = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -315,19 +368,10 @@ class PopupWindow(Gtk.Window):
         self.table_box.get_style_context().add_class('salat-table-box')
         card.pack_start(self.table_box, False, False, 0)
 
-        # 4. Bottom Action Row: [Pin SVG]  [Calendar + Monthly Schedule ›]  [Reload SVG]
+        # 4. Bottom Action Row: [Calendar + Monthly Schedule ›]  [Reload SVG]
         footer_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
 
-        self._pin_pb_default = load_tinted_svg_icon(PIN_ICON_PATH, 15, stroke_color='#94a3b8')
-        self._pin_pb_active = load_tinted_svg_icon(PIN_ICON_PATH, 15, stroke_color='#34d399')
         self._reload_pb = load_tinted_svg_icon(RELOAD_ICON_PATH, 15, stroke_color='#c9d6ea')
-
-        self.pin_icon_img = Gtk.Image()
-        self.pin_btn = Gtk.Button()
-        self.pin_btn.get_style_context().add_class('salat-footer-icon-btn')
-        self.pin_btn.set_image(self.pin_icon_img)
-        self.pin_btn.set_always_show_image(True)
-        self.pin_btn.connect('clicked', self._on_pin_clicked)
 
         self.schedule_btn = Gtk.Button()
         self.schedule_btn.get_style_context().add_class('salat-footer-link')
@@ -351,7 +395,6 @@ class PopupWindow(Gtk.Window):
             self.refresh_btn.set_always_show_image(True)
         self.refresh_btn.connect('clicked', lambda *_: self.on_refresh())
 
-        footer_row.pack_start(self.pin_btn, False, False, 0)
         footer_row.pack_start(self.schedule_btn, True, True, 0)
         footer_row.pack_end(self.refresh_btn, False, False, 0)
         card.pack_start(footer_row, False, False, 0)
@@ -474,32 +517,92 @@ class PopupWindow(Gtk.Window):
 
         self._open_anim_source_id = GLib.timeout_add(16, _step)
 
+    def set_animations_enabled(self, enabled: bool) -> None:
+        anim = bool(enabled)
+        self.page_stack.set_transition_duration(180 if anim else 0)
+        self.sky_canvas.set_animations_enabled(anim)
+        self.adkar_panel.set_animations_enabled(anim)
+
+    def _update_nav_switcher(self, active_page: str) -> None:
+        if active_page == 'settings':
+            self.unified_header.hide()
+            self.nav_bar.hide()
+            return
+        self.unified_header.show()
+        self.nav_bar.show()
+        p_ctx = self.nav_prayers_btn.get_style_context()
+        a_ctx = self.nav_adkar_btn.get_style_context()
+        if active_page == 'adkar':
+            p_ctx.remove_class('salat-nav-btn-active')
+            a_ctx.add_class('salat-nav-btn-active')
+            if self._nav_mosque_muted:
+                self.nav_prayers_img.set_from_pixbuf(self._nav_mosque_muted)
+            if self._nav_book_active:
+                self.nav_adkar_img.set_from_pixbuf(self._nav_book_active)
+        else:
+            p_ctx.add_class('salat-nav-btn-active')
+            a_ctx.remove_class('salat-nav-btn-active')
+            if self._nav_mosque_active:
+                self.nav_prayers_img.set_from_pixbuf(self._nav_mosque_active)
+            if self._nav_book_muted:
+                self.nav_adkar_img.set_from_pixbuf(self._nav_book_muted)
+
+    def set_adkar_due(self, due_session: Optional[str]) -> None:
+        """Show or hide the subtle due indicator dot on the الأذكار switcher."""
+        if due_session:
+            self.nav_adkar_dot.show()
+        else:
+            self.nav_adkar_dot.hide()
+
     def show_settings(self, animate: bool = True) -> None:
         """Morph the same Dynamic Island popup into the inline Settings view."""
+        anim = animate and self.config_service.config.animations_enabled
         self.settings_panel.sync_from_config()
         self._current_page = 'settings'
-        if not animate:
+        self._update_nav_switcher('settings')
+        if not anim:
             prev = self.page_stack.get_transition_type()
             self.page_stack.set_transition_type(Gtk.StackTransitionType.NONE)
             self.page_stack.set_visible_child_name('settings')
             self.page_stack.set_transition_type(prev)
         else:
             self.page_stack.set_visible_child_name('settings')
-        self._morph_island_width(self.SETTINGS_WIDTH, animate=animate)
+        self._morph_island_width(self.SETTINGS_WIDTH, animate=anim)
+
+    def show_adkar(self, animate: bool = True, auto_select_session: bool = True) -> None:
+        """Morph smoothly into the Arabic-only Adkar book view."""
+        anim = animate and self.config_service.config.animations_enabled
+        self.settings_panel.stop_audio_and_reset()
+        self._current_page = 'adkar'
+        self._update_nav_switcher('adkar')
+        if auto_select_session:
+            self.adkar_panel.open_session_for_now(self._last_entries)
+        else:
+            self.adkar_panel.refresh_view(animate=False)
+        if not anim:
+            prev = self.page_stack.get_transition_type()
+            self.page_stack.set_transition_type(Gtk.StackTransitionType.NONE)
+            self.page_stack.set_visible_child_name('adkar')
+            self.page_stack.set_transition_type(prev)
+        else:
+            self.page_stack.set_visible_child_name('adkar')
+        self._morph_island_width(self.ADKAR_WIDTH, animate=anim)
 
     def show_schedule(self, animate: bool = True) -> None:
         """Morph smoothly back to the animated prayer schedule view."""
+        anim = animate and self.config_service.config.animations_enabled
         self.settings_panel.stop_audio_and_reset()
         self._current_page = 'schedule'
+        self._update_nav_switcher('schedule')
         self.apply_language(self.config_service.config.language)
-        if not animate:
+        if not anim:
             prev = self.page_stack.get_transition_type()
             self.page_stack.set_transition_type(Gtk.StackTransitionType.NONE)
             self.page_stack.set_visible_child_name('schedule')
             self.page_stack.set_transition_type(prev)
         else:
             self.page_stack.set_visible_child_name('schedule')
-        self._morph_island_width(self.SCHEDULE_WIDTH, animate=animate)
+        self._morph_island_width(self.SCHEDULE_WIDTH, animate=anim)
 
     def hide_popup(self) -> None:
         self._stop_animations()
@@ -509,6 +612,10 @@ class PopupWindow(Gtk.Window):
 
     def apply_language(self, lang: str) -> None:
         rtl = is_rtl(lang)
+        apply_rtl_layout(self.unified_header, rtl)
+        apply_rtl_layout(self.nav_bar, rtl)
+        self.nav_prayers_lbl.set_text(tr(lang, 'nav_prayers'))
+        self.nav_adkar_lbl.set_text(tr(lang, 'nav_adkar'))
         apply_rtl_layout(
             self.schedule_page,
             rtl,
@@ -520,7 +627,6 @@ class PopupWindow(Gtk.Window):
         self.hero_countdown.set_halign(Gtk.Align.END if rtl else Gtk.Align.START)
 
         self.title_lbl.set_text(tr(lang, 'city_name'))
-        self.region_lbl.set_text(tr(lang, 'city_region'))
         self.schedule_lbl.set_text(tr(lang, 'monthly_schedule'))
         self.schedule_chev.set_text('‹' if rtl else '›')
         self.sunrise_lbl.set_text(prayer_name('Chourouq', lang=lang))
@@ -538,25 +644,26 @@ class PopupWindow(Gtk.Window):
             self.settings_panel.apply_language(lang)
 
     def _update_pin_button(self) -> None:
-        pinned = self.config_service.config.position_locked
+        pinned = self._popup_pinned_open
         lang = self._lang()
-        self.pin_btn.set_tooltip_text(tr(lang, 'unpin_btn' if pinned else 'pin_btn'))
+        self.pin_btn.set_tooltip_text(tr(lang, 'unpin_popup_tooltip' if pinned else 'keep_open_tooltip'))
         pb = self._pin_pb_active if pinned else self._pin_pb_default
         if pb:
             self.pin_icon_img.set_from_pixbuf(pb)
         ctx = self.pin_btn.get_style_context()
         if pinned:
-            ctx.add_class('salat-icon-btn-pinned')
+            ctx.add_class('salat-circle-icon-btn-pinned')
         else:
-            ctx.remove_class('salat-icon-btn-pinned')
+            ctx.remove_class('salat-circle-icon-btn-pinned')
 
     def _on_pin_clicked(self, _btn: Gtk.Button) -> None:
-        self.config_service.config.position_locked = not self.config_service.config.position_locked
-        self.config_service.save(notify=True)
+        self._popup_pinned_open = not self._popup_pinned_open
         self._update_pin_button()
 
     def _on_focus_out(self, _widget, _event) -> bool:
         if self.is_modal_open or not self.get_visible() or (time.monotonic() - self._opened_at) < 0.18:
+            return False
+        if self._popup_pinned_open:
             return False
         self.hide_popup()
         return False
@@ -568,6 +675,8 @@ class PopupWindow(Gtk.Window):
             else:
                 self.hide_popup()
             return True
+        if self._current_page == 'adkar':
+            return self.adkar_panel.handle_key_press(event.keyval)
         return False
 
     def set_available_update(
@@ -612,6 +721,8 @@ class PopupWindow(Gtk.Window):
         now: datetime.datetime,
         day_data: Optional[Dict[str, str]] = None,
     ) -> None:
+        if entries:
+            self._last_entries = list(entries)
         if day_data is not None:
             self._last_day_data = day_data
         effective_day = day_data if day_data is not None else self._last_day_data
@@ -789,6 +900,7 @@ class PopupWindow(Gtk.Window):
         now: datetime.datetime,
     ) -> None:
         self._last_day_data = day_data
+        self._last_entries = list(entries)
         lang = self._lang()
         self.apply_language(lang)
         self._update_pin_button()
